@@ -505,6 +505,8 @@ class RagChatView extends obsidian.ItemView {
     constructor(leaf, settings) {
         super(leaf);
         this.settings = settings;
+        this.convos = {};
+        this.currentConvoId = null;
         this.indexer = new Indexer(this.app, {
             include: settings.ragInclude,
             exclude: settings.ragExclude,
@@ -523,12 +525,81 @@ class RagChatView extends obsidian.ItemView {
         this.styleEl = document.head.createEl('style', { attr: { id: 'ai-bridge-rag-styles' } });
         this.styleEl.textContent = `
       .ai-rag-chat {
-        display: flex;
-        flex-direction: column;
         height: 100%;
-        gap: 0.75rem;
+        box-sizing: border-box;
+      }
+      .ai-rag-layout {
+        display: grid;
+        grid-template-columns: 240px 1fr;
+        gap: 1rem;
+        height: 100%;
         padding: 1rem;
         box-sizing: border-box;
+      }
+      .ai-rag-sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        border-right: 1px solid var(--background-modifier-border);
+        padding-right: 0.5rem;
+        overflow-y: auto;
+      }
+      .ai-rag-sidebar .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .ai-rag-sidebar .header button {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        font-size: 0.75rem;
+        border: 1px solid var(--interactive-accent);
+        background: transparent;
+        color: var(--interactive-accent);
+        padding: 0.25rem 0.5rem;
+        border-radius: 0.5rem;
+      }
+      .ai-rag-history-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+      }
+      .ai-rag-convo-item {
+        position: relative;
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.5rem;
+        cursor: pointer;
+        background: var(--background-secondary);
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+      }
+      .ai-rag-convo-item.active {
+        outline: 2px solid var(--interactive-accent);
+      }
+      .ai-rag-convo-item .title {
+        font-weight: 600;
+        font-size: 0.85rem;
+      }
+      .ai-rag-convo-item .meta {
+        font-size: 0.7rem;
+        color: var(--text-muted);
+      }
+      .ai-rag-convo-delete {
+        position: absolute;
+        top: 0.35rem;
+        right: 0.35rem;
+        background: transparent;
+        border: none;
+        color: var(--text-muted);
+        padding: 0;
+      }
+      .ai-rag-main {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        height: 100%;
       }
       .ai-rag-header {
         display: flex;
@@ -536,9 +607,16 @@ class RagChatView extends obsidian.ItemView {
         gap: 0.75rem;
       }
       .ai-rag-status {
+        margin-left: auto;
         font-size: 0.8rem;
         color: var(--text-muted);
-        margin-left: auto;
+      }
+      .ai-rag-header button {
+        border: 1px solid var(--interactive-accent);
+        background: transparent;
+        color: var(--interactive-accent);
+        padding: 0.25rem 0.75rem;
+        border-radius: 0.5rem;
       }
       .ai-rag-history {
         flex: 1;
@@ -618,17 +696,32 @@ class RagChatView extends obsidian.ItemView {
     getIcon() { return 'message-square'; }
     async onOpen() {
         this.ensureStyles();
-        // Build UI
-        this.container = this.contentEl.createDiv({ cls: 'ai-rag-chat' });
-        const header = this.container.createDiv({ cls: 'ai-rag-header' });
+        const root = this.contentEl.createDiv({ cls: 'ai-rag-chat' });
+        this.container = root;
+        const layout = root.createDiv({ cls: 'ai-rag-layout' });
+        const sidebar = layout.createDiv({ cls: 'ai-rag-sidebar' });
+        const main = layout.createDiv({ cls: 'ai-rag-main' });
+        await this.loadConvos();
+        const sidebarHeader = sidebar.createDiv({ cls: 'header' });
+        sidebarHeader.createEl('h4', { text: 'History' });
+        const newBtn = sidebarHeader.createEl('button');
+        obsidian.setIcon(newBtn, 'plus');
+        newBtn.createSpan({ text: 'New chat' });
+        this.historyListEl = sidebar.createDiv({ cls: 'ai-rag-history-list' });
+        const header = main.createDiv({ cls: 'ai-rag-header' });
         header.createEl('h3', { text: 'Ask your Vault' });
         const status = header.createEl('span', { cls: 'ai-rag-status', text: '' });
         const reindexBtn = header.createEl('button', { text: 'Reindex' });
+        const history = main.createDiv({ cls: 'ai-rag-history' });
+        const inputWrap = main.createDiv({ cls: 'ai-rag-input' });
+        const ta = inputWrap.createEl('textarea', { attr: { rows: 3, placeholder: 'Ask a question… (Ctrl/Cmd+Enter to send)' } });
+        const send = inputWrap.createEl('button');
+        obsidian.setIcon(send, 'send');
         reindexBtn.onclick = async () => {
             const n = new obsidian.Notice('Reindexing vault…', 0);
             try {
                 await this.indexer.rebuild();
-                await this.retriever.reload(); // 👈 ensure in-memory copy is refreshed
+                await this.retriever.reload();
                 const s = this.retriever.getStats();
                 status.setText(`Indexed ${s.totalChunks} chunks • updated ${new Date(s.updatedAt).toLocaleTimeString()}`);
                 new obsidian.Notice(`Index rebuilt (${s.totalChunks} chunks).`);
@@ -640,16 +733,7 @@ class RagChatView extends obsidian.ItemView {
                 n.hide();
             }
         };
-        // Conversation history
-        this.convo = await this.loadOrCreateConvo();
-        const history = this.container.createDiv({ cls: 'ai-rag-history' });
-        // Input area
-        const inputWrap = this.container.createDiv({ cls: 'ai-rag-input' });
-        const ta = inputWrap.createEl('textarea', { attr: { rows: 3, placeholder: 'Ask a question… (Ctrl/Cmd+Enter to send)' } });
-        const send = inputWrap.createEl('button');
-        obsidian.setIcon(send, 'send');
-        // Initial retriever load + status
-        await this.retriever.reload(); // 👈 load whatever is on disk right now
+        await this.retriever.reload();
         const stats0 = this.retriever.getStats();
         if (stats0.totalChunks === 0) {
             new obsidian.Notice('RAG index empty. Click Reindex first.');
@@ -658,6 +742,32 @@ class RagChatView extends obsidian.ItemView {
         else {
             status.setText(`Indexed ${stats0.totalChunks} chunks • updated ${new Date(stats0.updatedAt).toLocaleTimeString()}`);
         }
+        const renderSidebar = async () => {
+            if (!this.historyListEl)
+                return;
+            this.historyListEl.empty();
+            const ordered = Object.values(this.convos).sort((a, b) => b.updatedAt - a.updatedAt);
+            for (const convo of ordered) {
+                const item = this.historyListEl.createDiv({ cls: `ai-rag-convo-item${convo.id === this.currentConvoId ? ' active' : ''}` });
+                item.createDiv({ cls: 'title', text: convo.title || 'New chat' });
+                item.createDiv({ cls: 'meta', text: new Date(convo.updatedAt).toLocaleString() });
+                const del = item.createEl('button', { cls: 'ai-rag-convo-delete' });
+                obsidian.setIcon(del, 'trash-2');
+                del.onclick = async (ev) => {
+                    ev.stopPropagation();
+                    await this.deleteConvo(convo.id);
+                    await renderSidebar();
+                    await renderTurns();
+                };
+                item.onclick = async () => {
+                    if (convo.id === this.currentConvoId)
+                        return;
+                    await this.setActiveConvo(convo.id);
+                    await renderSidebar();
+                    await renderTurns();
+                };
+            }
+        };
         const renderTurns = async () => {
             history.empty();
             for (const t of this.convo.turns) {
@@ -686,19 +796,29 @@ class RagChatView extends obsidian.ItemView {
             }
             history.scrollTo(0, history.scrollHeight);
         };
+        newBtn.onclick = async () => {
+            const convo = this.createConvo();
+            this.convos[convo.id] = convo;
+            await this.setActiveConvo(convo.id);
+            await renderSidebar();
+            await renderTurns();
+        };
         const ask = async (q) => {
             if (!q.trim())
                 return;
             ta.setAttr('disabled', 'true');
             send.setAttr('disabled', 'true');
             this.convo.turns.push({ role: 'user', content: q });
+            const userCount = this.convo.turns.filter(t => t.role === 'user').length;
+            if (userCount === 1 || !this.convo.title || this.convo.title === 'New chat') {
+                this.convo.title = this.deriveTitle(q);
+            }
             await this.persist();
             await renderTurns();
+            await renderSidebar();
             try {
-                // Make sure latest changes are in index and loaded
                 await this.indexer.incremental();
-                await this.retriever.reload(); // 👈 important
-                // Embed the question
+                await this.retriever.reload();
                 const root = (this.settings.geminiBaseUrl?.replace(/\/$/, '')) || 'https://generativelanguage.googleapis.com';
                 const embUrl = `${root}/v1beta/models/${encodeURIComponent(this.settings.embeddingsModel)}:embedContent?key=${encodeURIComponent(this.settings.geminiApiKey)}`;
                 const embRes = await fetch(embUrl, {
@@ -710,11 +830,9 @@ class RagChatView extends obsidian.ItemView {
                     throw new Error(`Embedding error: ${embRes.status} ${embRes.statusText}`);
                 const emb = await embRes.json();
                 const qv = emb?.embedding?.values || [];
-                // Retrieve top-k chunks
                 const topk = await this.retriever.topK(qv, this.settings.ragTopK);
                 if (!topk.length)
                     throw new Error('No relevant chunks found. Try Reindex.');
-                // Build context (respect token/char budget)
                 let ctx = '';
                 const links = [];
                 for (const c of topk) {
@@ -725,10 +843,8 @@ class RagChatView extends obsidian.ItemView {
                     ctx += (ctx ? '\n\n---\n\n' : '') + chunk;
                     links.push(tag);
                 }
-                // Add short history (last N turns)
                 const recent = this.convo.turns.slice(-Math.max(2, Math.min(this.settings.ragHistoryLimit, this.convo.turns.length)));
                 const historyText = recent.map(t => `${t.role.toUpperCase()}: ${t.content}`).join('\n\n');
-                // Call Gemini with JSON contract
                 const sys = (this.settings.systemPrompt || '').trim();
                 const prompt = [
                     sys ? `SYSTEM:\n${sys}` : '',
@@ -750,8 +866,7 @@ class RagChatView extends obsidian.ItemView {
                 if (!res.ok)
                     throw new Error(`Gemini error: ${res.status} ${res.statusText}`);
                 const data = await res.json();
-                const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || '').join('\n');
-                // Robust JSON parse
+                const text = ((data?.candidates?.[0]?.content?.parts) || []).map((p) => p?.text || '').join('\n');
                 let parsed = {};
                 try {
                     parsed = JSON.parse(text);
@@ -766,6 +881,7 @@ class RagChatView extends obsidian.ItemView {
                 this.convo.turns.push({ role: 'assistant', content: answer, citations: cites });
                 await this.persist();
                 await renderTurns();
+                await renderSidebar();
             }
             catch (e) {
                 new obsidian.Notice(e.message || String(e));
@@ -778,35 +894,83 @@ class RagChatView extends obsidian.ItemView {
             }
         };
         send.onclick = () => ask(ta.value);
-        ta.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey))
-            ask(ta.value); };
+        ta.onkeydown = (e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey))
+                ask(ta.value);
+        };
+        await renderSidebar();
         await renderTurns();
     }
-    async onClose() { this.contentEl.empty(); }
+    async onClose() {
+        this.contentEl.empty();
+        this.styleEl?.remove();
+        this.styleEl = undefined;
+    }
     // ----------------- persistence -----------------
-    async loadOrCreateConvo() {
+    async loadConvos() {
         const plugin = this.app.plugins.getPlugin('obsidian-ai-bridge');
-        const all = (await plugin?.loadData()) || {};
-        const curr = all.currentConvoId && all.convos?.[all.currentConvoId];
-        if (curr)
-            return curr;
-        const id = String(Date.now());
-        const convo = { id, title: 'New chat', turns: [], createdAt: Date.now(), updatedAt: Date.now() };
-        await this.saveAll({ currentConvoId: id, convos: { [id]: convo } });
-        return convo;
+        const data = (await plugin?.loadData()) || {};
+        this.convos = data.convos || {};
+        if (!Object.keys(this.convos).length) {
+            const convo = this.createConvo();
+            this.convos[convo.id] = convo;
+            this.currentConvoId = convo.id;
+            this.convo = convo;
+            await this.saveState();
+            return;
+        }
+        const candidateId = data.currentConvoId && this.convos[data.currentConvoId]
+            ? data.currentConvoId
+            : Object.values(this.convos).sort((a, b) => b.updatedAt - a.updatedAt)[0].id;
+        this.currentConvoId = candidateId;
+        this.convo = this.convos[candidateId];
+    }
+    createConvo(title = 'New chat') {
+        const now = Date.now();
+        return {
+            id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+            title,
+            turns: [],
+            createdAt: now,
+            updatedAt: now
+        };
+    }
+    deriveTitle(text) {
+        const trimmed = text.trim().replace(/\s+/g, ' ');
+        if (!trimmed.length)
+            return 'New chat';
+        return trimmed.length > 48 ? `${trimmed.slice(0, 48)}…` : trimmed;
+    }
+    async setActiveConvo(id) {
+        if (!this.convos[id])
+            return;
+        this.currentConvoId = id;
+        this.convo = this.convos[id];
+        await this.saveState();
+    }
+    async deleteConvo(id) {
+        if (!this.convos[id])
+            return;
+        delete this.convos[id];
+        if (!Object.keys(this.convos).length) {
+            const convo = this.createConvo();
+            this.convos[convo.id] = convo;
+        }
+        if (!this.currentConvoId || this.currentConvoId === id || !this.convos[this.currentConvoId]) {
+            const next = Object.values(this.convos).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+            this.currentConvoId = next.id;
+            this.convo = this.convos[next.id];
+        }
+        await this.saveState();
+    }
+    async saveState() {
+        const plugin = this.app.plugins.getPlugin('obsidian-ai-bridge');
+        await plugin?.saveData({ currentConvoId: this.currentConvoId, convos: this.convos });
     }
     async persist() {
-        const plugin = this.app.plugins.getPlugin('obsidian-ai-bridge');
         this.convo.updatedAt = Date.now();
-        const all = (await plugin?.loadData()) || {};
-        all.currentConvoId = this.convo.id;
-        all.convos = all.convos || {};
-        all.convos[this.convo.id] = this.convo;
-        await plugin?.saveData(all);
-    }
-    async saveAll(obj) {
-        const plugin = this.app.plugins.getPlugin('obsidian-ai-bridge');
-        await plugin?.saveData(obj);
+        this.convos[this.convo.id] = this.convo;
+        await this.saveState();
     }
 }
 
