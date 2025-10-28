@@ -17,6 +17,9 @@ export class RagChatView extends ItemView {
   private convos: Record<string, Conversation> = {};
   private currentConvoId: string | null = null;
   private historyListEl?: HTMLElement;
+  private isAnswering = false;
+  private lastIndexRefresh = 0;
+  private readonly indexRefreshCooldownMs = 60_000; // debounce incremental rebuilds
 
   constructor(leaf: WorkspaceLeaf, private settings: BridgeSettings) {
     super(leaf);
@@ -120,6 +123,18 @@ export class RagChatView extends ItemView {
         align-items: center;
         gap: 0.75rem;
       }
+      .ai-rag-title {
+        flex: 1;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font-size: 1rem;
+        font-weight: 600;
+      }
+      .ai-rag-title:focus {
+        outline: none;
+        border-bottom: 1px solid var(--interactive-accent);
+      }
       .ai-rag-status {
         margin-left: auto;
         font-size: 0.8rem;
@@ -156,6 +171,8 @@ export class RagChatView extends ItemView {
         box-shadow: var(--shadow-l);
         background: var(--background-secondary);
         color: var(--text-normal);
+        user-select: text;
+        cursor: text;
       }
       .ai-rag-history .turn.user .bubble {
         background: var(--interactive-accent);
@@ -171,6 +188,25 @@ export class RagChatView extends ItemView {
         display: flex;
         flex-wrap: wrap;
         gap: 0.5rem;
+      }
+      .ai-rag-history .turn.typing .bubble {
+        display: inline-flex;
+        gap: 0.35rem;
+        align-items: center;
+      }
+      .ai-rag-typing-dot {
+        width: 0.45rem;
+        height: 0.45rem;
+        border-radius: 50%;
+        background: var(--text-muted);
+        opacity: 0.4;
+        animation: ai-rag-bounce 1.4s infinite ease-in-out;
+      }
+      .ai-rag-typing-dot:nth-child(2) { animation-delay: 0.2s; }
+      .ai-rag-typing-dot:nth-child(3) { animation-delay: 0.4s; }
+      @keyframes ai-rag-bounce {
+        0%, 80%, 100% { transform: scale(0.6); opacity: 0.3; }
+        40% { transform: scale(1); opacity: 0.7; }
       }
       .ai-rag-input {
         display: flex;
@@ -228,7 +264,7 @@ export class RagChatView extends ItemView {
     this.historyListEl = sidebar.createDiv({ cls: 'ai-rag-history-list' });
 
   const header = main.createDiv({ cls: 'ai-rag-header' });
-  header.createEl('h3', { text: 'Ask your Vault' });
+  const titleInput = header.createEl('input', { cls: 'ai-rag-title', attr: { placeholder: 'Chat title' } });
   const status = header.createEl('span', { cls: 'ai-rag-status', text: '' });
   const reindexBtn = header.createEl('button', { text: 'Reindex' });
 
@@ -245,6 +281,7 @@ export class RagChatView extends ItemView {
         await this.retriever.reload();
         const s = this.retriever.getStats();
         status.setText(`Indexed ${s.totalChunks} chunks • updated ${new Date(s.updatedAt).toLocaleTimeString()}`);
+        this.lastIndexRefresh = Date.now();
         new Notice(`Index rebuilt (${s.totalChunks} chunks).`);
       } catch (e: any) {
         new Notice(e.message || String(e));
@@ -261,6 +298,13 @@ export class RagChatView extends ItemView {
     } else {
       status.setText(`Indexed ${stats0.totalChunks} chunks • updated ${new Date(stats0.updatedAt).toLocaleTimeString()}`);
     }
+    this.lastIndexRefresh = stats0.updatedAt || 0;
+
+    const updateTitleInput = () => {
+      titleInput.value = this.convo.title || 'New chat';
+    };
+
+    updateTitleInput();
 
     const renderSidebar = async () => {
       if (!this.historyListEl) return;
@@ -281,6 +325,7 @@ export class RagChatView extends ItemView {
         item.onclick = async () => {
           if (convo.id === this.currentConvoId) return;
           await this.setActiveConvo(convo.id);
+          updateTitleInput();
           await renderSidebar();
           await renderTurns();
         };
@@ -312,6 +357,13 @@ export class RagChatView extends ItemView {
           bubble.createEl('pre', { text: t.content, cls: 'user-msg' });
         }
       }
+      if (this.isAnswering) {
+        const row = history.createDiv({ cls: 'turn assistant typing' });
+        const bubble = row.createDiv({ cls: 'bubble' });
+        bubble.createSpan({ cls: 'ai-rag-typing-dot' });
+        bubble.createSpan({ cls: 'ai-rag-typing-dot' });
+        bubble.createSpan({ cls: 'ai-rag-typing-dot' });
+      }
       history.scrollTo(0, history.scrollHeight);
     };
 
@@ -319,6 +371,7 @@ export class RagChatView extends ItemView {
       const convo = this.createConvo();
       this.convos[convo.id] = convo;
       await this.setActiveConvo(convo.id);
+      updateTitleInput();
       await renderSidebar();
       await renderTurns();
     };
@@ -332,13 +385,22 @@ export class RagChatView extends ItemView {
       const userCount = this.convo.turns.filter(t => t.role === 'user').length;
       if (userCount === 1 || !this.convo.title || this.convo.title === 'New chat') {
         this.convo.title = this.deriveTitle(q);
+        updateTitleInput();
       }
       await this.persist();
       await renderTurns();
       await renderSidebar();
 
       try {
-        await this.indexer.incremental();
+        this.isAnswering = true;
+        await renderTurns();
+        await renderSidebar();
+
+        const now = Date.now();
+        if (now - this.lastIndexRefresh > this.indexRefreshCooldownMs) {
+          await this.indexer.incremental();
+          this.lastIndexRefresh = Date.now();
+        }
         await this.retriever.reload();
 
         const root = (this.settings.geminiBaseUrl?.replace(/\/$/, '')) || 'https://generativelanguage.googleapis.com';
@@ -401,11 +463,14 @@ export class RagChatView extends ItemView {
 
         this.convo.turns.push({ role: 'assistant', content: answer, citations: cites });
         await this.persist();
+        this.isAnswering = false;
         await renderTurns();
         await renderSidebar();
       } catch (e: any) {
         new Notice(e.message || String(e));
       } finally {
+        this.isAnswering = false;
+        await renderTurns();
         ta.removeAttribute('disabled');
         send.removeAttribute('disabled');
         ta.value = '';
@@ -420,6 +485,22 @@ export class RagChatView extends ItemView {
 
     await renderSidebar();
     await renderTurns();
+
+    const commitTitle = async () => {
+      const trimmed = titleInput.value.trim();
+      this.convo.title = trimmed || 'New chat';
+      await this.persist();
+      updateTitleInput();
+      await renderSidebar();
+    };
+
+    titleInput.onblur = () => { commitTitle(); };
+    titleInput.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        titleInput.blur();
+      }
+    };
   }
 
   async onClose() {
