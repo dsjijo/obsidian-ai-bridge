@@ -1,169 +1,174 @@
-import { App, normalizePath, TFile, Notice } from 'obsidian';
+import { App, TFile, normalizePath } from 'obsidian';
 
-type Embedding = number[];
+type Chunk = {
+  id: string;           // path#start
+  path: string;         // vault-relative path
+  heading?: string;     // optional subpath
+  start: number;
+  end: number;
+  text: string;
+  vector: number[];
+};
 
-export interface RagIndex {
-  version: 1;
+type IndexJson = {
+  version: number;
   model: string;
   updatedAt: number;
-  chunks: Array<{
-    id: string;
-    path: string;        // vault path
-    heading?: string;    // nearest H1/H2 if found
-    start: number;       // char offset
-    end: number;         // char offset
-    text: string;        // raw text
-    vector: Embedding;   // embedding
-  }>;
+  chunks: Chunk[];
+};
+
+type BuildOpts = {
+  include: string[];
+  exclude: string[];
+  chunk: number;
+  overlap: number;
+  embModel: string;
+  apiKey: string;
+  baseUrl?: string;
+  indexPath: string;    // .obsidian/plugins/obsidian-ai-bridge/index.json
+};
+
+const VERSION = 1;
+
+function globToRegex(glob: string): RegExp {
+  const cleaned = glob.replace(/\\/g, '/');
+  const escaped = cleaned.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  const pattern = escaped
+    .replace(/\*\*/g, '::DOUBLE_STAR::')
+    .replace(/\*/g, '[^/]*')
+    .replace(/::DOUBLE_STAR::/g, '.*')
+    .replace(/\?/g, '[^/]');
+  return new RegExp(`^${pattern}$`, 'i');
 }
 
-function withoutFrontmatter(src: string): string {
-  if (src.startsWith('---')) {
-    const end = src.indexOf('\n---', 3);
-    if (end !== -1) return src.slice(end + 4).replace(/^\n/, '');
+export class Indexer {
+  private includeMatchers: RegExp[];
+  private excludeMatchers: RegExp[];
+
+  constructor(private app: App, private opts: BuildOpts) {
+    this.includeMatchers = (opts.include?.length ? opts.include : ['**/*']).map(globToRegex);
+    this.excludeMatchers = (opts.exclude || []).map(globToRegex);
   }
-  return src;
-}
 
-function splitByHeadings(text: string): { heading?: string; body: string }[] {
-  const lines = text.split(/\r?\n/);
-  const out: { heading?: string; body: string }[] = [];
-  let curHead: string | undefined;
-  let buf: string[] = [];
-  const flush = () => {
-    if (buf.length) out.push({ heading: curHead, body: buf.join('\n').trim() });
-    buf = [];
-  };
-  for (const ln of lines) {
-    const h = ln.match(/^#{1,2}\s+(.*)$/);
-    if (h) {
-      flush();
-      curHead = h[1].trim();
-    } else {
-      buf.push(ln);
+  private async embed(text: string): Promise<number[]> {
+    const root = (this.opts.baseUrl?.replace(/\/$/, '')) || 'https://generativelanguage.googleapis.com';
+    const url = `${root}/v1beta/models/${encodeURIComponent(this.opts.embModel)}:embedContent?key=${encodeURIComponent(this.opts.apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: { parts: [{ text }] } })
+    });
+    if (!res.ok) throw new Error(`Embedding error: ${res.status} ${res.statusText}`);
+    const json = await res.json();
+    return json?.embedding?.values || [];
+  }
+
+  private shouldInclude(path: string) {
+    const p = normalizePath(path);
+    const inc = this.includeMatchers.some(re => re.test(p));
+    const exc = this.excludeMatchers.some(re => re.test(p));
+    return inc && !exc;
+  }
+
+  private async chunkFile(file: TFile): Promise<Chunk[]> {
+    const text = await this.app.vault.read(file);
+    const size = this.opts.chunk;
+    const overlap = this.opts.overlap;
+    const chunks: Chunk[] = [];
+
+    for (let i = 0; i < text.length; i += (size - overlap)) {
+      const start = i;
+      const end = Math.min(text.length, i + size);
+      const slice = text.slice(start, end);
+      const vector = await this.embed(slice);
+      chunks.push({
+        id: `${file.path}#${start}`,
+        path: file.path,
+        start, end,
+        text: slice,
+        vector
+      });
+      if (end === text.length) break;
     }
+    return chunks;
   }
-  flush();
-  return out.filter(s => s.body.length > 0);
-}
 
-function greedyChunk(body: string, minChars: number, targetChars: number, maxChars: number): { start: number; end: number; text: string }[] {
-  const parts = body.split(/\n\s*\n/); // paragraphs
-  const chunks: { start: number; end: number; text: string }[] = [];
-  let acc = '';
-  let accStart = 0;
-  let pos = 0;
+  private async enumerateFiles(): Promise<TFile[]> {
+    const files = this.app.vault.getMarkdownFiles();
+    return files.filter(f => this.shouldInclude(f.path));
+  }
 
-  const pushAcc = () => {
-    const text = acc.trim();
-    if (text.length >= Math.min(40, minChars)) {
-      chunks.push({ start: accStart, end: accStart + text.length, text });
+  private async writeIndex(index: IndexJson) {
+    const path = normalizePath(this.opts.indexPath);
+    const tmp = normalizePath(this.opts.indexPath + '.tmp');
+
+    const adapter = this.app.vault.adapter;
+    await adapter.write(tmp, JSON.stringify(index));
+    if (await adapter.exists(path)) await adapter.remove(path);
+    await adapter.rename(tmp, path);                     // 👈 atomic-ish write
+  }
+
+  async rebuild(): Promise<void> {
+    const files = await this.enumerateFiles();
+    const chunks: Chunk[] = [];
+    for (const f of files) {
+      const c = await this.chunkFile(f);
+      chunks.push(...c);
     }
-    acc = '';
-  };
+    const index: IndexJson = {
+      version: VERSION,
+      model: this.opts.embModel,
+      updatedAt: Date.now(),
+      chunks
+    };
+    await this.writeIndex(index);
+  }
 
-  for (const p of parts) {
-    const para = (p + '\n\n');
-    if (!acc) accStart = pos;
-    if ((acc + para).length <= maxChars) {
-      acc += para;
-      if (acc.length >= targetChars) { pushAcc(); }
-    } else {
-      if (acc.length >= minChars) pushAcc();
-      // if para itself too large, hard-split
-      if (para.length > maxChars) {
-        for (let i = 0; i < para.length; i += maxChars) {
-          const slice = para.slice(i, i + maxChars);
-          chunks.push({ start: pos + i, end: pos + i + slice.length, text: slice.trim() });
-        }
-        acc = '';
-      } else {
-        acc = para;
-        accStart = pos;
-      }
+  // For now, just alias to rebuild (you can make this smarter later)
+  async incremental(): Promise<void> {
+    await this.rebuild();
+  }
+}
+
+export class Retriever {
+  private idx: IndexJson = { version: VERSION, model: '', updatedAt: 0, chunks: [] };
+
+  constructor(private app: App, private indexPath: string) {}
+
+  async reload() {
+    const path = normalizePath(this.indexPath);
+    const adapter = this.app.vault.adapter;
+    if (!(await adapter.exists(path))) {
+      this.idx = { version: VERSION, model: '', updatedAt: 0, chunks: [] };
+      return;
     }
-    pos += para.length;
-  }
-  if (acc.length) pushAcc();
-  return chunks;
-}
-
-async function embedGemini(apiKey: string, text: string, baseUrl?: string): Promise<Embedding> {
-  const root = (baseUrl?.replace(/\/$/, '') || 'https://generativelanguage.googleapis.com');
-  const url = `${root}/v1beta/models/text-embedding-004:embedContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type':'application/json' },
-    body: JSON.stringify({ content: { parts: [{ text }] } })
-  });
-  if (!res.ok) {
-    const msg = await res.text().catch(()=> '');
-    throw new Error(`Embed failed ${res.status}: ${msg}`);
-  }
-  const json = await res.json();
-  const v = json?.embedding?.values;
-  if (!Array.isArray(v)) throw new Error('No embedding.values in response');
-  return v.map((x: any) => Number(x));
-}
-
-export async function reindexVault(app: App, settings: {
-  geminiApiKey: string;
-  geminiBaseUrl?: string;
-  ragIncludeRoots: string[];
-  ragMinChars: number;
-  ragTargetChars: number;
-  ragMaxChars: number;
-}, outPath = '.obsidian/plugins/obsidian-ai-bridge/index.json') {
-  if (!settings.geminiApiKey) throw new Error('Gemini API key missing');
-
-  const roots = (settings.ragIncludeRoots || []).map(r => normalizePath(r));
-  const mdFiles = app.vault.getMarkdownFiles()
-    .filter(f => roots.length === 0 || roots.some(r => f.path.startsWith(r + '/')));
-
-  if (mdFiles.length === 0) {
-    new Notice('RAG indexer: no markdown files found in selected roots.');
-  }
-
-  const chunks: RagIndex['chunks'] = [];
-  for (const f of mdFiles) {
-    let raw = await app.vault.read(f);
-    raw = withoutFrontmatter(raw);
-    const sections = splitByHeadings(raw);
-    let offsetBase = 0;
-    for (const s of sections) {
-      const pieces = greedyChunk(s.body, settings.ragMinChars, settings.ragTargetChars, settings.ragMaxChars);
-      for (const piece of pieces) {
-        const absStart = offsetBase + piece.start;
-        const id = `${f.path}#${absStart}-${absStart + piece.text.length}`;
-        try {
-          const vector = await embedGemini(settings.geminiApiKey, piece.text, settings.geminiBaseUrl);
-          chunks.push({
-            id,
-            path: f.path,
-            heading: s.heading,
-            start: absStart,
-            end: absStart + piece.text.length,
-            text: piece.text,
-            vector
-          });
-        } catch (e:any) {
-          console.error('Embed error', f.path, e);
-        }
-      }
-      offsetBase += s.body.length + 1;
+    try {
+      const raw = await adapter.read(path);
+      this.idx = JSON.parse(raw) as IndexJson;
+    } catch {
+      this.idx = { version: VERSION, model: '', updatedAt: 0, chunks: [] };
     }
   }
 
-  const index: RagIndex = {
-    version: 1,
-    model: 'text-embedding-004',
-    updatedAt: Date.now(),
-    chunks
-  };
-  const file = app.vault.getAbstractFileByPath(outPath) as TFile | null;
-  const payload = JSON.stringify(index);
-  if (file) await app.vault.modify(file, payload);
-  else await app.vault.create(outPath, payload);
+  getStats() {
+    return { totalChunks: this.idx.chunks.length, updatedAt: this.idx.updatedAt };
+  }
 
-  new Notice(`RAG indexer: indexed ${chunks.length} chunks from ${mdFiles.length} files.`);
+  // cosine similarity
+  private static cos(a: number[], b: number[]) {
+    let dot = 0, na = 0, nb = 0;
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      dot += a[i] * b[i];
+      na += a[i] * a[i];
+      nb += b[i] * b[i];
+    }
+    return dot / (Math.sqrt(na) * Math.sqrt(nb) + 1e-8);
+  }
+
+  async topK(queryVec: number[], k: number) {
+    const scored = this.idx.chunks.map(c => ({ score: Retriever.cos(queryVec, c.vector), ...c }));
+    scored.sort((x, y) => y.score - x.score);
+    return scored.slice(0, Math.max(1, k));
+  }
 }

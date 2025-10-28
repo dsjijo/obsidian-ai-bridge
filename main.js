@@ -366,225 +366,201 @@ const PROVIDERS = {
     openai: new OpenAIProvider()
 };
 
-function withoutFrontmatter(src) {
-    if (src.startsWith('---')) {
-        const end = src.indexOf('\n---', 3);
-        if (end !== -1)
-            return src.slice(end + 4).replace(/^\n/, '');
-    }
-    return src;
+const VERSION = 1;
+function globToRegex(glob) {
+    const cleaned = glob.replace(/\\/g, '/');
+    const escaped = cleaned.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    const pattern = escaped
+        .replace(/\*\*/g, '::DOUBLE_STAR::')
+        .replace(/\*/g, '[^/]*')
+        .replace(/::DOUBLE_STAR::/g, '.*')
+        .replace(/\?/g, '[^/]');
+    return new RegExp(`^${pattern}$`, 'i');
 }
-function splitByHeadings(text) {
-    const lines = text.split(/\r?\n/);
-    const out = [];
-    let curHead;
-    let buf = [];
-    const flush = () => {
-        if (buf.length)
-            out.push({ heading: curHead, body: buf.join('\n').trim() });
-        buf = [];
-    };
-    for (const ln of lines) {
-        const h = ln.match(/^#{1,2}\s+(.*)$/);
-        if (h) {
-            flush();
-            curHead = h[1].trim();
-        }
-        else {
-            buf.push(ln);
-        }
+class Indexer {
+    constructor(app, opts) {
+        this.app = app;
+        this.opts = opts;
+        this.includeMatchers = (opts.include?.length ? opts.include : ['**/*']).map(globToRegex);
+        this.excludeMatchers = (opts.exclude || []).map(globToRegex);
     }
-    flush();
-    return out.filter(s => s.body.length > 0);
+    async embed(text) {
+        const root = (this.opts.baseUrl?.replace(/\/$/, '')) || 'https://generativelanguage.googleapis.com';
+        const url = `${root}/v1beta/models/${encodeURIComponent(this.opts.embModel)}:embedContent?key=${encodeURIComponent(this.opts.apiKey)}`;
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: { parts: [{ text }] } })
+        });
+        if (!res.ok)
+            throw new Error(`Embedding error: ${res.status} ${res.statusText}`);
+        const json = await res.json();
+        return json?.embedding?.values || [];
+    }
+    shouldInclude(path) {
+        const p = obsidian.normalizePath(path);
+        const inc = this.includeMatchers.some(re => re.test(p));
+        const exc = this.excludeMatchers.some(re => re.test(p));
+        return inc && !exc;
+    }
+    async chunkFile(file) {
+        const text = await this.app.vault.read(file);
+        const size = this.opts.chunk;
+        const overlap = this.opts.overlap;
+        const chunks = [];
+        for (let i = 0; i < text.length; i += (size - overlap)) {
+            const start = i;
+            const end = Math.min(text.length, i + size);
+            const slice = text.slice(start, end);
+            const vector = await this.embed(slice);
+            chunks.push({
+                id: `${file.path}#${start}`,
+                path: file.path,
+                start, end,
+                text: slice,
+                vector
+            });
+            if (end === text.length)
+                break;
+        }
+        return chunks;
+    }
+    async enumerateFiles() {
+        const files = this.app.vault.getMarkdownFiles();
+        return files.filter(f => this.shouldInclude(f.path));
+    }
+    async writeIndex(index) {
+        const path = obsidian.normalizePath(this.opts.indexPath);
+        const tmp = obsidian.normalizePath(this.opts.indexPath + '.tmp');
+        const adapter = this.app.vault.adapter;
+        await adapter.write(tmp, JSON.stringify(index));
+        if (await adapter.exists(path))
+            await adapter.remove(path);
+        await adapter.rename(tmp, path); // 👈 atomic-ish write
+    }
+    async rebuild() {
+        const files = await this.enumerateFiles();
+        const chunks = [];
+        for (const f of files) {
+            const c = await this.chunkFile(f);
+            chunks.push(...c);
+        }
+        const index = {
+            version: VERSION,
+            model: this.opts.embModel,
+            updatedAt: Date.now(),
+            chunks
+        };
+        await this.writeIndex(index);
+    }
+    // For now, just alias to rebuild (you can make this smarter later)
+    async incremental() {
+        await this.rebuild();
+    }
 }
-function greedyChunk(body, minChars, targetChars, maxChars) {
-    const parts = body.split(/\n\s*\n/); // paragraphs
-    const chunks = [];
-    let acc = '';
-    let accStart = 0;
-    let pos = 0;
-    const pushAcc = () => {
-        const text = acc.trim();
-        if (text.length >= Math.min(40, minChars)) {
-            chunks.push({ start: accStart, end: accStart + text.length, text });
-        }
-        acc = '';
-    };
-    for (const p of parts) {
-        const para = (p + '\n\n');
-        if (!acc)
-            accStart = pos;
-        if ((acc + para).length <= maxChars) {
-            acc += para;
-            if (acc.length >= targetChars) {
-                pushAcc();
-            }
-        }
-        else {
-            if (acc.length >= minChars)
-                pushAcc();
-            // if para itself too large, hard-split
-            if (para.length > maxChars) {
-                for (let i = 0; i < para.length; i += maxChars) {
-                    const slice = para.slice(i, i + maxChars);
-                    chunks.push({ start: pos + i, end: pos + i + slice.length, text: slice.trim() });
-                }
-                acc = '';
-            }
-            else {
-                acc = para;
-                accStart = pos;
-            }
-        }
-        pos += para.length;
+class Retriever {
+    constructor(app, indexPath) {
+        this.app = app;
+        this.indexPath = indexPath;
+        this.idx = { version: VERSION, model: '', updatedAt: 0, chunks: [] };
     }
-    if (acc.length)
-        pushAcc();
-    return chunks;
-}
-async function embedGemini(apiKey, text, baseUrl) {
-    const root = (baseUrl?.replace(/\/$/, '') || 'https://generativelanguage.googleapis.com');
-    const url = `${root}/v1beta/models/text-embedding-004:embedContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: { parts: [{ text }] } })
-    });
-    if (!res.ok) {
-        const msg = await res.text().catch(() => '');
-        throw new Error(`Embed failed ${res.status}: ${msg}`);
-    }
-    const json = await res.json();
-    const v = json?.embedding?.values;
-    if (!Array.isArray(v))
-        throw new Error('No embedding.values in response');
-    return v.map((x) => Number(x));
-}
-async function reindexVault(app, settings, outPath = '.obsidian/plugins/obsidian-ai-bridge/index.json') {
-    if (!settings.geminiApiKey)
-        throw new Error('Gemini API key missing');
-    const roots = (settings.ragIncludeRoots || []).map(r => obsidian.normalizePath(r));
-    const mdFiles = app.vault.getMarkdownFiles()
-        .filter(f => roots.length === 0 || roots.some(r => f.path.startsWith(r + '/')));
-    if (mdFiles.length === 0) {
-        new obsidian.Notice('RAG indexer: no markdown files found in selected roots.');
-    }
-    const chunks = [];
-    for (const f of mdFiles) {
-        let raw = await app.vault.read(f);
-        raw = withoutFrontmatter(raw);
-        const sections = splitByHeadings(raw);
-        let offsetBase = 0;
-        for (const s of sections) {
-            const pieces = greedyChunk(s.body, settings.ragMinChars, settings.ragTargetChars, settings.ragMaxChars);
-            for (const piece of pieces) {
-                const absStart = offsetBase + piece.start;
-                const id = `${f.path}#${absStart}-${absStart + piece.text.length}`;
-                try {
-                    const vector = await embedGemini(settings.geminiApiKey, piece.text, settings.geminiBaseUrl);
-                    chunks.push({
-                        id,
-                        path: f.path,
-                        heading: s.heading,
-                        start: absStart,
-                        end: absStart + piece.text.length,
-                        text: piece.text,
-                        vector
-                    });
-                }
-                catch (e) {
-                    console.error('Embed error', f.path, e);
-                }
-            }
-            offsetBase += s.body.length + 1;
+    async reload() {
+        const path = obsidian.normalizePath(this.indexPath);
+        const adapter = this.app.vault.adapter;
+        if (!(await adapter.exists(path))) {
+            this.idx = { version: VERSION, model: '', updatedAt: 0, chunks: [] };
+            return;
+        }
+        try {
+            const raw = await adapter.read(path);
+            this.idx = JSON.parse(raw);
+        }
+        catch {
+            this.idx = { version: VERSION, model: '', updatedAt: 0, chunks: [] };
         }
     }
-    const index = {
-        version: 1,
-        model: 'text-embedding-004',
-        updatedAt: Date.now(),
-        chunks
-    };
-    const file = app.vault.getAbstractFileByPath(outPath);
-    const payload = JSON.stringify(index);
-    if (file)
-        await app.vault.modify(file, payload);
-    else
-        await app.vault.create(outPath, payload);
-    new obsidian.Notice(`RAG indexer: indexed ${chunks.length} chunks from ${mdFiles.length} files.`);
+    getStats() {
+        return { totalChunks: this.idx.chunks.length, updatedAt: this.idx.updatedAt };
+    }
+    // cosine similarity
+    static cos(a, b) {
+        let dot = 0, na = 0, nb = 0;
+        const n = Math.min(a.length, b.length);
+        for (let i = 0; i < n; i++) {
+            dot += a[i] * b[i];
+            na += a[i] * a[i];
+            nb += b[i] * b[i];
+        }
+        return dot / (Math.sqrt(na) * Math.sqrt(nb) + 1e-8);
+    }
+    async topK(queryVec, k) {
+        const scored = this.idx.chunks.map(c => ({ score: Retriever.cos(queryVec, c.vector), ...c }));
+        scored.sort((x, y) => y.score - x.score);
+        return scored.slice(0, Math.max(1, k));
+    }
 }
 
 const VIEW_TYPE_RAG_CHAT = 'ai-bridge-rag-chat';
-const DEFAULT_INDEX_PATH = '.obsidian/plugins/obsidian-ai-bridge/index.json';
-function cosine(a, b) {
-    let dot = 0, na = 0, nb = 0;
-    const n = Math.min(a.length, b.length);
-    for (let i = 0; i < n; i++) {
-        dot += a[i] * b[i];
-        na += a[i] * a[i];
-        nb += b[i] * b[i];
-    }
-    if (!na || !nb)
-        return 0;
-    return dot / (Math.sqrt(na) * Math.sqrt(nb));
-}
-async function readJson(app, path) {
-    const f = app.vault.getAbstractFileByPath(path);
-    if (!f)
-        return null;
-    try {
-        return JSON.parse(await app.vault.read(f));
-    }
-    catch {
-        return null;
-    }
-}
 class RagChatView extends obsidian.ItemView {
     constructor(leaf, settings) {
         super(leaf);
         this.settings = settings;
+        this.indexer = new Indexer(this.app, {
+            include: settings.ragInclude,
+            exclude: settings.ragExclude,
+            chunk: settings.ragChunkSize,
+            overlap: settings.ragChunkOverlap,
+            embModel: settings.embeddingsModel,
+            apiKey: settings.geminiApiKey,
+            baseUrl: settings.geminiBaseUrl,
+            indexPath: settings.ragIndexPath
+        });
+        this.retriever = new Retriever(this.app, settings.ragIndexPath);
     }
     getViewType() { return VIEW_TYPE_RAG_CHAT; }
     getDisplayText() { return 'AI Bridge – RAG Chat'; }
     getIcon() { return 'message-square'; }
     async onOpen() {
+        // Build UI
         this.container = this.contentEl.createDiv({ cls: 'ai-rag-chat' });
-        // Header
-        const hdr = this.container.createDiv({ cls: 'ai-rag-header' });
-        hdr.createEl('h3', { text: 'Ask your Vault' });
-        const reBtn = hdr.createEl('button', { text: 'Reindex' });
-        reBtn.onclick = async () => {
-            new obsidian.Notice('RAG: indexing…', 0);
+        const header = this.container.createDiv({ cls: 'ai-rag-header' });
+        header.createEl('h3', { text: 'Ask your Vault' });
+        const status = header.createEl('span', { cls: 'ai-rag-status', text: '' });
+        const reindexBtn = header.createEl('button', { text: 'Reindex' });
+        reindexBtn.onclick = async () => {
+            const n = new obsidian.Notice('Reindexing vault…', 0);
             try {
-                await reindexVault(this.app, {
-                    geminiApiKey: this.settings.geminiApiKey,
-                    geminiBaseUrl: this.settings.geminiBaseUrl,
-                    ragIncludeRoots: this.settings.ragIncludeRoots || [],
-                    ragMinChars: this.settings.ragMinChars ?? 200,
-                    ragTargetChars: this.settings.ragTargetChars ?? 800,
-                    ragMaxChars: this.settings.ragMaxChars ?? 1200,
-                }, this.settings.ragIndexPath || DEFAULT_INDEX_PATH);
-                new obsidian.Notice('RAG: index complete');
+                await this.indexer.rebuild();
+                await this.retriever.reload(); // 👈 ensure in-memory copy is refreshed
+                const s = this.retriever.getStats();
+                status.setText(`Indexed ${s.totalChunks} chunks • updated ${new Date(s.updatedAt).toLocaleTimeString()}`);
+                new obsidian.Notice(`Index rebuilt (${s.totalChunks} chunks).`);
             }
             catch (e) {
-                console.error(e);
-                new obsidian.Notice(`Index error: ${e.message || e}`);
+                new obsidian.Notice(e.message || String(e));
+            }
+            finally {
+                n.hide();
             }
         };
-        // Sample prompts row (optional)
-        const samples = this.container.createDiv({ cls: 'ai-rag-samples' });
-        ['who all were present in the agile setup call', 'what meetings discussed Clay Integration?'].forEach(s => {
-            const btn = samples.createEl('button', { text: s });
-            btn.onclick = () => ask(s);
-        });
-        // History / turns
+        // Conversation history
         this.convo = await this.loadOrCreateConvo();
         const history = this.container.createDiv({ cls: 'ai-rag-history' });
-        // Input
-        const input = this.container.createDiv({ cls: 'ai-rag-input' });
-        const ta = input.createEl('textarea', { attr: { rows: 3, placeholder: 'Ask a question…' } });
-        const send = input.createEl('button');
+        // Input area
+        const inputWrap = this.container.createDiv({ cls: 'ai-rag-input' });
+        const ta = inputWrap.createEl('textarea', { attr: { rows: 3, placeholder: 'Ask a question… (Ctrl/Cmd+Enter to send)' } });
+        const send = inputWrap.createEl('button');
         obsidian.setIcon(send, 'send');
+        // Initial retriever load + status
+        await this.retriever.reload(); // 👈 load whatever is on disk right now
+        const stats0 = this.retriever.getStats();
+        if (stats0.totalChunks === 0) {
+            new obsidian.Notice('RAG index empty. Click Reindex first.');
+            status.setText('Index empty');
+        }
+        else {
+            status.setText(`Indexed ${stats0.totalChunks} chunks • updated ${new Date(stats0.updatedAt).toLocaleTimeString()}`);
+        }
         const renderTurns = async () => {
             history.empty();
             for (const t of this.convo.turns) {
@@ -601,13 +577,14 @@ class RagChatView extends obsidian.ItemView {
                                 ev.preventDefault();
                                 const target = a.getAttr('data-href');
                                 const [path, hash] = target.split('#');
-                                this.app.workspace.openLinkText(path, '/', false, { eState: { scroll: true, subpath: hash } });
+                                this.app.workspace.openLinkText(path, '/', false, { eState: { line: 0, subpath: hash, scroll: true } });
                             };
                         }
                     }
                 }
-                else
+                else {
                     row.createEl('pre', { text: t.content });
+                }
             }
             history.scrollTo(0, history.scrollHeight);
         };
@@ -620,58 +597,49 @@ class RagChatView extends obsidian.ItemView {
             await this.persist();
             await renderTurns();
             try {
-                // 1) load index
-                const indexPath = this.settings.ragIndexPath || DEFAULT_INDEX_PATH;
-                const idx = await readJson(this.app, indexPath);
-                if (!idx || !Array.isArray(idx.chunks) || idx.chunks.length === 0) {
-                    throw new Error('RAG index empty. Click Reindex first.');
-                }
-                // 2) embed query
-                const embedModel = this.settings.embeddingsModel || 'text-embedding-004';
+                // Make sure latest changes are in index and loaded
+                await this.indexer.incremental();
+                await this.retriever.reload(); // 👈 important
+                // Embed the question
                 const root = (this.settings.geminiBaseUrl?.replace(/\/$/, '')) || 'https://generativelanguage.googleapis.com';
-                const embUrl = `${root}/v1beta/models/${encodeURIComponent(embedModel)}:embedContent?key=${encodeURIComponent(this.settings.geminiApiKey)}`;
+                const embUrl = `${root}/v1beta/models/${encodeURIComponent(this.settings.embeddingsModel)}:embedContent?key=${encodeURIComponent(this.settings.geminiApiKey)}`;
                 const embRes = await fetch(embUrl, {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ content: { parts: [{ text: q }] } })
                 });
                 if (!embRes.ok)
                     throw new Error(`Embedding error: ${embRes.status} ${embRes.statusText}`);
-                const embJson = await embRes.json();
-                const qv = embJson?.embedding?.values || [];
-                if (!qv.length)
-                    throw new Error('Empty query embedding.');
-                // 3) retrieve topK
-                const topK = Math.max(1, this.settings.ragTopK ?? 6);
-                const scored = idx.chunks
-                    .map(c => ({ c, s: cosine(c.vector || [], qv) }))
-                    .sort((a, b) => b.s - a.s)
-                    .slice(0, topK);
-                // 4) build context with budget
-                const ctxBudget = this.settings.ragMaxContextChars ?? 6000;
+                const emb = await embRes.json();
+                const qv = emb?.embedding?.values || [];
+                // Retrieve top-k chunks
+                const topk = await this.retriever.topK(qv, this.settings.ragTopK);
+                if (!topk.length)
+                    throw new Error('No relevant chunks found. Try Reindex.');
+                // Build context (respect token/char budget)
                 let ctx = '';
-                const citations = [];
-                for (const { c } of scored) {
-                    const wl = `[[${c.path}${c.heading ? `#${c.heading}` : ''}]]`;
-                    const piece = `${wl}\n${c.text.trim()}`;
-                    if ((ctx + '\n\n---\n\n' + piece).length > ctxBudget)
+                const links = [];
+                for (const c of topk) {
+                    const tag = `[[${c.path}${c.heading ? `#${c.heading}` : ''}]]`;
+                    const chunk = `${tag}\n${c.text.trim()}`;
+                    if (ctx.length + chunk.length > (this.settings.ragMaxContextChars))
                         break;
-                    ctx += (ctx ? '\n\n---\n\n' : '') + piece;
-                    citations.push(wl);
+                    ctx += (ctx ? '\n\n---\n\n' : '') + chunk;
+                    links.push(tag);
                 }
-                // 5) build prompt with short history
-                const histN = Math.max(2, Math.min(this.settings.ragHistoryLimit ?? 6, this.convo.turns.length));
-                const recent = this.convo.turns.slice(-histN);
+                // Add short history (last N turns)
+                const recent = this.convo.turns.slice(-Math.max(2, Math.min(this.settings.ragHistoryLimit, this.convo.turns.length)));
                 const historyText = recent.map(t => `${t.role.toUpperCase()}: ${t.content}`).join('\n\n');
+                // Call Gemini with JSON contract
                 const sys = (this.settings.systemPrompt || '').trim();
                 const prompt = [
                     sys ? `SYSTEM:\n${sys}` : '',
-                    `Answer using ONLY the CONTEXT. If unsure, say you are unsure.`,
+                    `You are a helpful assistant. Answer using ONLY the CONTEXT below. If unsure, say so briefly.`,
                     `Return strict JSON: {"content":"<markdown>","metadata":{"links":["[[path#heading]]", ...]}}`,
                     `QUESTION:\n${q}`,
                     historyText ? `HISTORY:\n${historyText}` : '',
                     `CONTEXT:\n${ctx}`
                 ].filter(Boolean).join('\n\n');
-                // 6) call Gemini for the answer
                 const genUrl = `${root}/v1beta/models/${encodeURIComponent(this.settings.model)}:generateContent?key=${encodeURIComponent(this.settings.geminiApiKey)}`;
                 const res = await fetch(genUrl, {
                     method: 'POST',
@@ -685,7 +653,7 @@ class RagChatView extends obsidian.ItemView {
                     throw new Error(`Gemini error: ${res.status} ${res.statusText}`);
                 const data = await res.json();
                 const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || '').join('\n');
-                // 7) robust parse
+                // Robust JSON parse
                 let parsed = {};
                 try {
                     parsed = JSON.parse(text);
@@ -694,18 +662,14 @@ class RagChatView extends obsidian.ItemView {
                     const m = text.match(/\{[\s\S]*\}/);
                     if (m)
                         parsed = JSON.parse(m[0]);
-                    else
-                        parsed = { content: 'Sorry, could not parse model output.' };
                 }
-                const answer = parsed?.content || 'No answer.';
-                // Prefer model-provided links; otherwise fall back to retrieved citations
-                const cites = (parsed?.metadata?.links && parsed.metadata.links.length) ? parsed.metadata.links : citations;
+                const answer = parsed?.content || 'Sorry, I could not parse the model output.';
+                const cites = (parsed?.metadata?.links || links).filter(Boolean);
                 this.convo.turns.push({ role: 'assistant', content: answer, citations: cites });
                 await this.persist();
                 await renderTurns();
             }
             catch (e) {
-                console.error(e);
                 new obsidian.Notice(e.message || String(e));
             }
             finally {
@@ -721,15 +685,16 @@ class RagChatView extends obsidian.ItemView {
         await renderTurns();
     }
     async onClose() { this.contentEl.empty(); }
-    // ---- persistence (plugin data)
+    // ----------------- persistence -----------------
     async loadOrCreateConvo() {
         const plugin = this.app.plugins.getPlugin('obsidian-ai-bridge');
         const all = (await plugin?.loadData()) || {};
-        if (all.currentConvoId && all.convos?.[all.currentConvoId])
-            return all.convos[all.currentConvoId];
+        const curr = all.currentConvoId && all.convos?.[all.currentConvoId];
+        if (curr)
+            return curr;
         const id = String(Date.now());
         const convo = { id, title: 'New chat', turns: [], createdAt: Date.now(), updatedAt: Date.now() };
-        await plugin?.saveData({ currentConvoId: id, convos: { [id]: convo } });
+        await this.saveAll({ currentConvoId: id, convos: { [id]: convo } });
         return convo;
     }
     async persist() {
@@ -741,6 +706,10 @@ class RagChatView extends obsidian.ItemView {
         all.convos[this.convo.id] = this.convo;
         await plugin?.saveData(all);
     }
+    async saveAll(obj) {
+        const plugin = this.app.plugins.getPlugin('obsidian-ai-bridge');
+        await plugin?.saveData(obj);
+    }
 }
 
 class AIBridgePlugin extends obsidian.Plugin {
@@ -748,7 +717,11 @@ class AIBridgePlugin extends obsidian.Plugin {
         super(...arguments);
         this.statusBarItemEl = null;
     }
-    root() { return this.settings.projectsRoot || 'projects'; }
+    // ---------- Project helpers ----------
+    root() {
+        // requires `projectsRoot` in BridgeSettings/DEFAULT_SETTINGS
+        return this.settings.projectsRoot || 'projects';
+    }
     async projectFolderExists(name) {
         const p = `${this.root()}/${name}`;
         return await this.app.vault.adapter.exists(p);
@@ -758,12 +731,12 @@ class AIBridgePlugin extends obsidian.Plugin {
         return m ? m[1].trim() : null;
     }
     /**
-     * Project resolution priority:
+     * project resolution priority:
      * 1) frontmatter.project
      * 2) metadata.project
      * 3) metadata.links that already exist as projects/<name>
-     * 4) first [[...]] in content that exists as a project folder
-     * 5) Misc
+     * 4) first [[...]] in AI content that exists as a project folder
+     * 5) 'Misc'
      */
     async resolveProjectName(res, currentFullText) {
         const { fm } = splitFrontmatter(currentFullText);
@@ -784,15 +757,14 @@ class AIBridgePlugin extends obsidian.Plugin {
             return bodyLink;
         return 'Misc';
     }
-    escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+    // ---------- Link normalization ----------
     asProjectIndexLink(name) {
         return `[[${this.root()}/${name}/index|${name}]]`;
     }
-    /** If a link looks like [[Some Name]] and a project folder exists with that name,
-     *  rewrite to [[projects/Some Name/index|Some Name]] */
+    /** Rewrite inline [[Some Project]] to [[projects/Some Project/index|Some Project]] if the project exists */
     async normalizeWikiLinksToProjectIndex(text) {
-        const re = /\[\[([^\]\|#]+)(?:#[^\|\]]*)?(?:\|[^\]]*)?\]\]/g; // [[target][|alias]][#heading]
-        const parts = [];
+        const re = /\[\[([^\]\|#]+)(?:#[^\|\]]*)?(?:\|[^\]]*)?\]\]/g;
+        const edits = [];
         let m;
         while ((m = re.exec(text))) {
             const raw = m[0];
@@ -800,40 +772,40 @@ class AIBridgePlugin extends obsidian.Plugin {
             if (!target)
                 continue;
             if (await this.projectFolderExists(target)) {
-                const replacement = this.asProjectIndexLink(target);
-                parts.push({ start: m.index, end: m.index + raw.length, replacement });
+                edits.push({ start: m.index, end: m.index + raw.length, replacement: this.asProjectIndexLink(target) });
             }
         }
-        if (!parts.length)
+        if (!edits.length)
             return text;
-        // apply replacements right-to-left
-        parts.sort((a, b) => b.start - a.start);
+        edits.sort((a, b) => b.start - a.start);
         let out = text;
-        for (const p of parts) {
-            out = out.slice(0, p.start) + p.replacement + out.slice(p.end);
-        }
+        for (const e of edits)
+            out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
         return out;
     }
-    /** Normalize a list of link strings for frontmatter */
+    /** Normalize frontmatter `links:` array similarly */
     async normalizeFrontmatterLinks(links) {
         if (!Array.isArray(links) || !links.length)
             return [];
         const out = [];
         for (const l of links) {
-            const nameMatch = l.match(/\[\[([^\]\|#]+)\]/);
-            const name = (nameMatch?.[1] ?? l).trim();
-            if (await this.projectFolderExists(name)) {
+            const name = (l.match(/\[\[([^\]\|#]+)\]/)?.[1] ?? l).trim();
+            if (await this.projectFolderExists(name))
                 out.push(this.asProjectIndexLink(name));
-            }
-            else {
+            else
                 out.push(l);
-            }
         }
-        // de-dupe
         return Array.from(new Set(out));
     }
+    // ---------- Obsidian lifecycle ----------
     async onload() {
         await this.loadSettings();
+        // Settings tab
+        this.addSettingTab(new BridgeSettingTab(this.app, this));
+        // Status bar
+        this.statusBarItemEl = this.addStatusBarItem();
+        this.statusBarItemEl.setText('');
+        // Normal commands
         this.addRibbonIcon('sparkles', 'AI Bridge: Run on Selection', async () => {
             await this.runOnSelection();
         });
@@ -847,56 +819,31 @@ class AIBridgePlugin extends obsidian.Plugin {
             name: 'Run Custom Prompt on Whole Note (replace whole note)',
             editorCallback: async (editor) => await this.runOnWholeNote(editor),
         });
-        this.addSettingTab(new BridgeSettingTab(this.app, this));
-        this.statusBarItemEl = this.addStatusBarItem();
-        this.statusBarItemEl.setText('');
-        // RAG view registration
-        // registration
+        // --------- RAG Chat view ----------
         this.registerView(VIEW_TYPE_RAG_CHAT, (leaf) => new RagChatView(leaf, this.settings));
-        // command to open the view
         this.addCommand({
             id: 'ai-bridge-open-rag-chat',
-            name: 'RAG: Open Chat',
+            name: 'Open RAG Chat',
             callback: async () => {
-                // Try to reuse an existing right leaf; otherwise force-create one.
-                let leaf = this.app.workspace.getRightLeaf(false);
-                if (!leaf) {
-                    leaf = this.app.workspace.getRightLeaf(true);
-                }
-                if (!leaf) {
-                    new obsidian.Notice('Could not open RAG chat (no workspace leaf available).');
-                    return;
-                }
+                const leaf = this.app.workspace.getLeaf(true); // never null
                 await leaf.setViewState({ type: VIEW_TYPE_RAG_CHAT, active: true });
                 this.app.workspace.revealLeaf(leaf);
             }
         });
-        this.addCommand({
-            id: 'rag-reindex',
-            name: 'RAG: Reindex vault',
-            callback: async () => {
-                new obsidian.Notice('RAG: indexing…', 0);
-                try {
-                    await reindexVault(this.app, {
-                        geminiApiKey: this.settings.geminiApiKey,
-                        geminiBaseUrl: this.settings.geminiBaseUrl,
-                        ragIncludeRoots: this.settings.ragIncludeRoots,
-                        ragMinChars: this.settings.ragMinChars,
-                        ragTargetChars: this.settings.ragTargetChars,
-                        ragMaxChars: this.settings.ragMaxChars,
-                    });
-                    new obsidian.Notice('RAG: index complete');
-                }
-                catch (e) {
-                    console.error(e);
-                    new obsidian.Notice(`RAG failed: ${e.message || e}`);
-                }
-            }
-        });
     }
-    onunload() { }
-    async loadSettings() { this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData()); }
-    async saveSettings() { await this.saveData(this.settings); }
+    onunload() {
+        // Close any open RAG panes
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RAG_CHAT)) {
+            leaf.detach();
+        }
+    }
+    async loadSettings() {
+        this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    }
+    async saveSettings() {
+        await this.saveData(this.settings);
+    }
+    // ---------- Provider plumbing ----------
     getProviderAndKey() {
         const provider = PROVIDERS[this.settings.providerId];
         if (!provider)
@@ -921,6 +868,7 @@ class AIBridgePlugin extends obsidian.Plugin {
             return { selection: true, text: sel };
         return { selection: false, text: editor.getValue() };
     }
+    // ---------- File organization ----------
     slugify(s) {
         return s.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-');
     }
@@ -987,17 +935,15 @@ class AIBridgePlugin extends obsidian.Plugin {
         const targetFile = this.app.vault.getAbstractFileByPath(targetPath);
         const afterMoveText = await this.app.vault.read(targetFile);
         const { fm } = splitFrontmatter(afterMoveText);
-        // 1) Normalize inline wiki-links in the AI body
+        // normalize links
         const normalizedBody = await this.normalizeWikiLinksToProjectIndex(res.content);
-        // 2) Normalize frontmatter links (respect model-provided metadata first)
         const modelLinks = Array.isArray(res.metadata?.links) ? res.metadata.links : [];
         const normalizedLinks = await this.normalizeFrontmatterLinks(modelLinks);
-        // 3) Build final frontmatter
-        const merged = enforceMetadata({ ...fm, title, subtitle: 'Meeting Notes', project: projectName, links: normalizedLinks }, { ...res.metadata, links: normalizedLinks }, // ensure links are the normalized ones
-        this.settings.requiredMetadataKeys);
+        const merged = enforceMetadata({ ...fm, title, subtitle: 'Meeting Notes', project: projectName, links: normalizedLinks }, { ...res.metadata, links: normalizedLinks }, this.settings.requiredMetadataKeys);
         const finalDoc = joinFrontmatter(merged, normalizedBody);
         await this.app.vault.modify(targetFile, finalDoc);
     }
+    // ---------- Commands ----------
     async runOnSelection(editor) {
         const ed = editor || this.getActiveEditor();
         if (!ed)
@@ -1014,12 +960,10 @@ class AIBridgePlugin extends obsidian.Plugin {
                 customPrompt: custom,
                 content: text
             }, baseUrl);
-            if (selection) {
+            if (selection)
                 ed.replaceSelection(res.content);
-            }
-            else {
+            else
                 ed.setValue(res.content);
-            }
             await this.postProcessAfterAI(res);
             new obsidian.Notice('✅ AI Bridge: selection updated and organized');
         }
