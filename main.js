@@ -517,10 +517,107 @@ class RagChatView extends obsidian.ItemView {
         });
         this.retriever = new Retriever(this.app, settings.ragIndexPath);
     }
+    ensureStyles() {
+        if (document.head.querySelector('#ai-bridge-rag-styles'))
+            return;
+        this.styleEl = document.head.createEl('style', { attr: { id: 'ai-bridge-rag-styles' } });
+        this.styleEl.textContent = `
+      .ai-rag-chat {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        gap: 0.75rem;
+        padding: 1rem;
+        box-sizing: border-box;
+      }
+      .ai-rag-header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .ai-rag-status {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        margin-left: auto;
+      }
+      .ai-rag-history {
+        flex: 1;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        padding-right: 0.25rem;
+      }
+      .ai-rag-history .turn {
+        display: flex;
+      }
+      .ai-rag-history .turn.user {
+        justify-content: flex-end;
+      }
+      .ai-rag-history .turn.assistant {
+        justify-content: flex-start;
+      }
+      .ai-rag-history .turn .bubble {
+        max-width: min(70ch, 80%);
+        padding: 0.75rem 1rem;
+        border-radius: 1rem;
+        box-shadow: var(--shadow-l);
+        background: var(--background-secondary);
+        color: var(--text-normal);
+      }
+      .ai-rag-history .turn.user .bubble {
+        background: var(--interactive-accent);
+        color: var(--text-on-accent);
+        border-bottom-right-radius: 0.3rem;
+      }
+      .ai-rag-history .turn.assistant .bubble {
+        border-bottom-left-radius: 0.3rem;
+      }
+      .ai-rag-history .turn .citations {
+        margin-top: 0.75rem;
+        font-size: 0.85rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .ai-rag-input {
+        display: flex;
+        gap: 0.5rem;
+        align-items: flex-end;
+        border: 1px solid var(--background-modifier-border);
+        border-radius: 0.75rem;
+        padding: 0.75rem;
+        background: var(--background-primary);
+      }
+      .ai-rag-input textarea {
+        flex: 1;
+        border: none;
+        resize: vertical;
+        background: transparent;
+        color: inherit;
+        font-size: 0.95rem;
+        line-height: 1.4;
+      }
+      .ai-rag-input textarea:focus {
+        outline: none;
+      }
+      .ai-rag-input button {
+        width: 2.6rem;
+        height: 2.6rem;
+        border-radius: 999px;
+        display: grid;
+        place-items: center;
+        background: var(--interactive-accent);
+        color: var(--text-on-accent);
+        border: none;
+      }
+    `;
+    }
     getViewType() { return VIEW_TYPE_RAG_CHAT; }
     getDisplayText() { return 'AI Bridge – RAG Chat'; }
     getIcon() { return 'message-square'; }
     async onOpen() {
+        this.ensureStyles();
         // Build UI
         this.container = this.contentEl.createDiv({ cls: 'ai-rag-chat' });
         const header = this.container.createDiv({ cls: 'ai-rag-header' });
@@ -565,10 +662,11 @@ class RagChatView extends obsidian.ItemView {
             history.empty();
             for (const t of this.convo.turns) {
                 const row = history.createDiv({ cls: `turn ${t.role}` });
+                const bubble = row.createDiv({ cls: 'bubble' });
                 if (t.role === 'assistant') {
-                    await obsidian.MarkdownRenderer.render(this.app, t.content, row, '/', this);
+                    await obsidian.MarkdownRenderer.render(this.app, t.content, bubble, '/', this);
                     if (t.citations?.length) {
-                        const cites = row.createDiv({ cls: 'citations' });
+                        const cites = bubble.createDiv({ cls: 'citations' });
                         cites.createEl('div', { text: 'Sources:' });
                         for (const link of t.citations) {
                             const a = cites.createEl('a', { cls: 'internal-link', text: link });
@@ -583,7 +681,7 @@ class RagChatView extends obsidian.ItemView {
                     }
                 }
                 else {
-                    row.createEl('pre', { text: t.content });
+                    bubble.createEl('pre', { text: t.content, cls: 'user-msg' });
                 }
             }
             history.scrollTo(0, history.scrollHeight);
