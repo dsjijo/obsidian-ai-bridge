@@ -441,15 +441,28 @@ class Indexer {
     async rebuild() {
         const files = await this.enumerateFiles();
         const chunks = [];
+        const indexedPaths = new Set();
+        const skippedPaths = [];
         for (const f of files) {
             const c = await this.chunkFile(f);
             chunks.push(...c);
+            if (c.length > 0)
+                indexedPaths.add(f.path);
+            else
+                skippedPaths.push(f.path);
         }
         const index = {
             version: VERSION,
             model: this.opts.embModel,
             updatedAt: Date.now(),
-            chunks
+            chunks,
+            stats: {
+                totalFiles: files.length,
+                indexedFiles: indexedPaths.size,
+                skippedFiles: skippedPaths.length,
+                skippedPaths,
+                chunkCount: chunks.length
+            }
         };
         await this.writeIndex(index);
     }
@@ -480,7 +493,15 @@ class Retriever {
         }
     }
     getStats() {
-        return { totalChunks: this.idx.chunks.length, updatedAt: this.idx.updatedAt };
+        const stats = this.idx.stats;
+        return {
+            totalChunks: this.idx.chunks.length,
+            updatedAt: this.idx.updatedAt,
+            totalFiles: stats?.totalFiles ?? null,
+            indexedFiles: stats?.indexedFiles ?? null,
+            skippedFiles: stats?.skippedFiles ?? null,
+            skippedPaths: stats?.skippedPaths ?? []
+        };
     }
     // cosine similarity
     static cos(a, b) {
@@ -523,6 +544,52 @@ class RagChatView extends obsidian.ItemView {
         });
         this.retriever = new Retriever(this.app, settings.ragIndexPath);
     }
+    formatIndexStatus(stats) {
+        if (!stats.totalChunks)
+            return 'Index empty';
+        const chunkPart = `${stats.totalChunks.toLocaleString()} chunks`;
+        const filePart = stats.indexedFiles != null ? ` • ${stats.indexedFiles.toLocaleString()} indexed files` : '';
+        const skippedPart = stats.skippedFiles ? ` • ${stats.skippedFiles.toLocaleString()} unindexed` : '';
+        const updatedPart = stats.updatedAt ? ` • updated ${new Date(stats.updatedAt).toLocaleTimeString()}` : '';
+        return `Indexed ${chunkPart}${filePart}${skippedPart}${updatedPart}`;
+    }
+    buildSkippedTooltip(paths) {
+        if (!paths.length)
+            return 'All included files indexed';
+        const preview = paths.slice(0, 6).map(p => `• ${p}`).join('\n');
+        const remaining = paths.length - Math.min(paths.length, 6);
+        return remaining > 0
+            ? `Unindexed files:\n${preview}\n• …and ${remaining} more`
+            : `Unindexed files:\n${preview}`;
+    }
+    updateStatsDisplay(stats) {
+        this.lastStats = stats;
+        const total = stats.totalFiles != null ? stats.totalFiles.toLocaleString() : '—';
+        const indexed = stats.indexedFiles != null ? stats.indexedFiles.toLocaleString() : '—';
+        const skipped = stats.skippedFiles != null ? stats.skippedFiles.toLocaleString() : '0';
+        this.statTotalEl?.setText(total);
+        this.statIndexedEl?.setText(indexed);
+        this.statSkippedEl?.setText(skipped);
+        if (this.statSkippedWrap) {
+            const hasSkipped = (stats.skippedFiles ?? 0) > 0;
+            if (hasSkipped) {
+                this.statSkippedWrap.setAttr('data-clickable', 'true');
+                this.statSkippedWrap.setAttr('role', 'button');
+                this.statSkippedWrap.setAttr('tabindex', '0');
+                this.statSkippedWrap.removeAttribute('aria-disabled');
+                this.statSkippedWrap.setAttr('title', this.buildSkippedTooltip(stats.skippedPaths ?? []));
+            }
+            else {
+                this.statSkippedWrap.removeAttribute('data-clickable');
+                this.statSkippedWrap.removeAttribute('role');
+                this.statSkippedWrap.setAttr('tabindex', '-1');
+                this.statSkippedWrap.setAttr('aria-disabled', 'true');
+                this.statSkippedWrap.setAttr('title', 'All included files indexed');
+            }
+        }
+        if (this.statusEl)
+            this.statusEl.setText(this.formatIndexStatus(stats));
+    }
     ensureStyles() {
         if (document.head.querySelector('#ai-bridge-rag-styles'))
             return;
@@ -541,8 +608,6 @@ class RagChatView extends obsidian.ItemView {
         gap: 1rem;
         height: 100%;
         padding: 1rem;
-        box-sizing: border-box;
-        min-height: 0;
       }
       .ai-rag-sidebar {
         display: flex;
@@ -628,31 +693,64 @@ class RagChatView extends obsidian.ItemView {
       .ai-rag-header {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        padding: 0.65rem 0.85rem;
+        border-radius: 0.9rem;
+        background: var(--background-secondary);
+        box-shadow: var(--shadow-s);
+      }
+      .ai-rag-header-left {
+        display: flex;
+        align-items: center;
         gap: 0.5rem;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      .ai-rag-title-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      .ai-rag-title-stack .ai-rag-title {
+        width: 100%;
+      }
+      .ai-rag-header-right {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        min-width: 0;
+      }
+      .ai-rag-header-stats {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
         flex-wrap: wrap;
       }
-      @media (max-width: 900px) {
-        .ai-rag-layout {
-          grid-template-columns: 1fr;
-          grid-template-rows: auto 1fr;
-          padding: 0.75rem;
-        }
-        .ai-rag-sidebar {
-          border-right: none;
-          border-bottom: 1px solid var(--background-modifier-border);
-          padding-right: 0;
-          padding-bottom: 0.75rem;
-          max-height: 35vh;
-        }
-        .ai-rag-main {
-          padding-top: 0.75rem;
-        }
-        .ai-rag-header button.new-chat-main {
-          display: inline-flex;
-        }
-        .ai-rag-chat.collapsed .ai-rag-sidebar {
-          display: none;
-        }
+      .ai-rag-header-stat {
+        display: flex;
+        flex-direction: column;
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        min-width: 4.5rem;
+      }
+      .ai-rag-header-stat strong {
+        font-size: 0.95rem;
+        color: var(--text-normal);
+        font-variant-numeric: tabular-nums;
+      }
+      .ai-rag-header-stat[data-clickable="true"] {
+        cursor: pointer;
+        text-decoration: underline dotted;
+        text-underline-offset: 0.2rem;
+      }
+      .ai-rag-header-stat[data-clickable="true"]:focus-visible {
+        outline: 2px solid var(--interactive-accent);
+        outline-offset: 2px;
       }
       .ai-rag-title {
         flex: 1 1 200px;
@@ -668,7 +766,6 @@ class RagChatView extends obsidian.ItemView {
         border-bottom: 1px solid var(--interactive-accent);
       }
       .ai-rag-status {
-        margin-left: auto;
         font-size: 0.8rem;
         color: var(--text-muted);
         min-width: 0;
@@ -788,6 +885,29 @@ class RagChatView extends obsidian.ItemView {
       .ai-rag-hidden {
         display: none !important;
       }
+      @media (max-width: 900px) {
+        .ai-rag-layout {
+          grid-template-columns: 1fr;
+          grid-template-rows: auto 1fr;
+          padding: 0.75rem;
+        }
+        .ai-rag-sidebar {
+          border-right: none;
+          border-bottom: 1px solid var(--background-modifier-border);
+          padding-right: 0;
+          padding-bottom: 0.75rem;
+          max-height: 35vh;
+        }
+        .ai-rag-main {
+          padding-top: 0.75rem;
+        }
+        .ai-rag-header button.new-chat-main {
+          display: inline-flex;
+        }
+        .ai-rag-chat.collapsed .ai-rag-sidebar {
+          display: none;
+        }
+      }
     `;
     }
     getViewType() { return VIEW_TYPE_RAG_CHAT; }
@@ -809,14 +929,44 @@ class RagChatView extends obsidian.ItemView {
         newBtn.createSpan({ text: 'New chat' });
         this.historyListEl = sidebar.createDiv({ cls: 'ai-rag-history-list' });
         const header = main.createDiv({ cls: 'ai-rag-header' });
-        const toggleBtn = header.createEl('button', { cls: 'ai-rag-toggle', attr: { 'aria-label': 'Hide history' } });
+        const headerLeft = header.createDiv({ cls: 'ai-rag-header-left' });
+        const toggleBtn = headerLeft.createEl('button', { cls: 'ai-rag-toggle', attr: { 'aria-label': 'Hide history' } });
         obsidian.setIcon(toggleBtn, 'chevron-left');
-        const titleInput = header.createEl('input', { cls: 'ai-rag-title', attr: { placeholder: 'Chat title' } });
-        const status = header.createEl('span', { cls: 'ai-rag-status', text: '' });
-        const newBtnMain = header.createEl('button', { cls: 'new-chat-main' });
+        const titleStack = headerLeft.createDiv({ cls: 'ai-rag-title-stack' });
+        const titleInput = titleStack.createEl('input', { cls: 'ai-rag-title', attr: { placeholder: 'Chat title' } });
+        const status = titleStack.createSpan({ cls: 'ai-rag-status', text: '' });
+        this.statusEl = status;
+        const headerRight = header.createDiv({ cls: 'ai-rag-header-right' });
+        const newBtnMain = headerRight.createEl('button', { cls: 'new-chat-main' });
         obsidian.setIcon(newBtnMain, 'plus');
         newBtnMain.createSpan({ text: 'New chat' });
-        const reindexBtn = header.createEl('button', { text: 'Reindex' });
+        const statsWrap = headerRight.createDiv({ cls: 'ai-rag-header-stats' });
+        const totalStat = statsWrap.createDiv({ cls: 'ai-rag-header-stat' });
+        this.statTotalEl = totalStat.createEl('strong', { text: '—' });
+        totalStat.createSpan({ text: 'Total' });
+        const indexedStat = statsWrap.createDiv({ cls: 'ai-rag-header-stat' });
+        this.statIndexedEl = indexedStat.createEl('strong', { text: '—' });
+        indexedStat.createSpan({ text: 'Indexed' });
+        const skippedStat = statsWrap.createDiv({ cls: 'ai-rag-header-stat' });
+        this.statSkippedEl = skippedStat.createEl('strong', { text: '0' });
+        skippedStat.createSpan({ text: 'Unindexed' });
+        this.statSkippedWrap = skippedStat;
+        skippedStat.setAttr('tabindex', '-1');
+        skippedStat.onclick = () => {
+            const skipped = this.lastStats?.skippedPaths || [];
+            if (!skipped.length)
+                return;
+            new obsidian.Notice(this.buildSkippedTooltip(skipped), 8000);
+        };
+        skippedStat.onkeydown = (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+                if (!this.lastStats?.skippedPaths?.length)
+                    return;
+                ev.preventDefault();
+                skippedStat.click();
+            }
+        };
+        const reindexBtn = headerRight.createEl('button', { text: 'Reindex' });
         const history = main.createDiv({ cls: 'ai-rag-history' });
         const inputWrap = main.createDiv({ cls: 'ai-rag-input' });
         const ta = inputWrap.createEl('textarea', { attr: { rows: 3, placeholder: 'Ask a question… (Ctrl/Cmd+Enter to send)' } });
@@ -828,9 +978,9 @@ class RagChatView extends obsidian.ItemView {
                 await this.indexer.rebuild();
                 await this.retriever.reload();
                 const s = this.retriever.getStats();
-                status.setText(`Indexed ${s.totalChunks} chunks • updated ${new Date(s.updatedAt).toLocaleTimeString()}`);
-                this.lastIndexRefresh = Date.now();
-                new obsidian.Notice(`Index rebuilt (${s.totalChunks} chunks).`);
+                this.updateStatsDisplay(s);
+                this.lastIndexRefresh = s.updatedAt ?? Date.now();
+                new obsidian.Notice(`Index rebuilt (${s.totalChunks.toLocaleString()} chunks).`);
             }
             catch (e) {
                 new obsidian.Notice(e.message || String(e));
@@ -841,12 +991,9 @@ class RagChatView extends obsidian.ItemView {
         };
         await this.retriever.reload();
         const stats0 = this.retriever.getStats();
+        this.updateStatsDisplay(stats0);
         if (stats0.totalChunks === 0) {
             new obsidian.Notice('RAG index empty. Click Reindex first.');
-            status.setText('Index empty');
-        }
-        else {
-            status.setText(`Indexed ${stats0.totalChunks} chunks • updated ${new Date(stats0.updatedAt).toLocaleTimeString()}`);
         }
         this.lastIndexRefresh = stats0.updatedAt || 0;
         const updateTitleInput = () => {
@@ -966,6 +1113,10 @@ class RagChatView extends obsidian.ItemView {
                     this.lastIndexRefresh = Date.now();
                 }
                 await this.retriever.reload();
+                const refreshedStats = this.retriever.getStats();
+                this.updateStatsDisplay(refreshedStats);
+                if (refreshedStats.updatedAt)
+                    this.lastIndexRefresh = refreshedStats.updatedAt;
                 const root = (this.settings.geminiBaseUrl?.replace(/\/$/, '')) || 'https://generativelanguage.googleapis.com';
                 const embUrl = `${root}/v1beta/models/${encodeURIComponent(this.settings.embeddingsModel)}:embedContent?key=${encodeURIComponent(this.settings.geminiApiKey)}`;
                 const embRes = await fetch(embUrl, {

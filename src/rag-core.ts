@@ -15,6 +15,15 @@ type IndexJson = {
   model: string;
   updatedAt: number;
   chunks: Chunk[];
+  stats?: IndexStats;
+};
+
+type IndexStats = {
+  totalFiles: number;
+  indexedFiles: number;
+  skippedFiles: number;
+  skippedPaths: string[];
+  chunkCount: number;
 };
 
 type BuildOpts = {
@@ -111,15 +120,26 @@ export class Indexer {
   async rebuild(): Promise<void> {
     const files = await this.enumerateFiles();
     const chunks: Chunk[] = [];
+    const indexedPaths = new Set<string>();
+    const skippedPaths: string[] = [];
     for (const f of files) {
       const c = await this.chunkFile(f);
       chunks.push(...c);
+      if (c.length > 0) indexedPaths.add(f.path);
+      else skippedPaths.push(f.path);
     }
     const index: IndexJson = {
       version: VERSION,
       model: this.opts.embModel,
       updatedAt: Date.now(),
-      chunks
+      chunks,
+      stats: {
+        totalFiles: files.length,
+        indexedFiles: indexedPaths.size,
+        skippedFiles: skippedPaths.length,
+        skippedPaths,
+        chunkCount: chunks.length
+      }
     };
     await this.writeIndex(index);
   }
@@ -151,7 +171,15 @@ export class Retriever {
   }
 
   getStats() {
-    return { totalChunks: this.idx.chunks.length, updatedAt: this.idx.updatedAt };
+    const stats = this.idx.stats;
+    return {
+      totalChunks: this.idx.chunks.length,
+      updatedAt: this.idx.updatedAt,
+      totalFiles: stats?.totalFiles ?? null,
+      indexedFiles: stats?.indexedFiles ?? null,
+      skippedFiles: stats?.skippedFiles ?? null,
+      skippedPaths: stats?.skippedPaths ?? []
+    };
   }
 
   // cosine similarity
