@@ -18,6 +18,7 @@ export class RagChatView extends ItemView {
   private currentConvoId: string | null = null;
   private historyListEl?: HTMLElement;
   private isAnswering = false;
+  private sidebarCollapsed = false;
   private lastIndexRefresh = 0;
   private readonly indexRefreshCooldownMs = 60_000; // debounce incremental rebuilds
 
@@ -43,15 +44,19 @@ export class RagChatView extends ItemView {
     this.styleEl.textContent = `
       .ai-rag-chat {
         height: 100%;
+        width: 100%;
         box-sizing: border-box;
+        min-height: 0;
+        overflow: hidden;
       }
       .ai-rag-layout {
         display: grid;
-        grid-template-columns: 240px 1fr;
+        grid-template-columns: minmax(220px, 260px) 1fr;
         gap: 1rem;
         height: 100%;
         padding: 1rem;
         box-sizing: border-box;
+        min-height: 0;
       }
       .ai-rag-sidebar {
         display: flex;
@@ -60,11 +65,16 @@ export class RagChatView extends ItemView {
         border-right: 1px solid var(--background-modifier-border);
         padding-right: 0.5rem;
         overflow-y: auto;
+        min-height: 0;
       }
       .ai-rag-sidebar .header {
         display: flex;
         align-items: center;
         justify-content: space-between;
+      }
+      .ai-rag-sidebar .header .actions {
+        display: flex;
+        gap: 0.35rem;
       }
       .ai-rag-sidebar .header button {
         display: flex;
@@ -117,19 +127,55 @@ export class RagChatView extends ItemView {
         flex-direction: column;
         gap: 0.75rem;
         height: 100%;
+        min-height: 0;
+        min-width: 0;
+      }
+      .ai-rag-chat.collapsed .ai-rag-layout {
+        grid-template-columns: 1fr;
+      }
+      .ai-rag-chat.collapsed .ai-rag-sidebar {
+        display: none;
+      }
+      .ai-rag-chat.collapsed .ai-rag-header button.new-chat-main {
+        display: inline-flex;
       }
       .ai-rag-header {
         display: flex;
         align-items: center;
-        gap: 0.75rem;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 900px) {
+        .ai-rag-layout {
+          grid-template-columns: 1fr;
+          grid-template-rows: auto 1fr;
+          padding: 0.75rem;
+        }
+        .ai-rag-sidebar {
+          border-right: none;
+          border-bottom: 1px solid var(--background-modifier-border);
+          padding-right: 0;
+          padding-bottom: 0.75rem;
+          max-height: 35vh;
+        }
+        .ai-rag-main {
+          padding-top: 0.75rem;
+        }
+        .ai-rag-header button.new-chat-main {
+          display: inline-flex;
+        }
+        .ai-rag-chat.collapsed .ai-rag-sidebar {
+          display: none;
+        }
       }
       .ai-rag-title {
-        flex: 1;
+        flex: 1 1 200px;
         border: none;
         background: transparent;
         color: inherit;
         font-size: 1rem;
         font-weight: 600;
+        min-width: 0;
       }
       .ai-rag-title:focus {
         outline: none;
@@ -139,6 +185,7 @@ export class RagChatView extends ItemView {
         margin-left: auto;
         font-size: 0.8rem;
         color: var(--text-muted);
+        min-width: 0;
       }
       .ai-rag-header button {
         border: 1px solid var(--interactive-accent);
@@ -147,6 +194,16 @@ export class RagChatView extends ItemView {
         padding: 0.25rem 0.75rem;
         border-radius: 0.5rem;
       }
+      .ai-rag-header button.ai-rag-toggle {
+        padding: 0.25rem;
+        width: 2.2rem;
+        height: 2.2rem;
+        display: grid;
+        place-items: center;
+      }
+      .ai-rag-header button.new-chat-main {
+        display: none;
+      }
       .ai-rag-history {
         flex: 1;
         overflow-y: auto;
@@ -154,6 +211,7 @@ export class RagChatView extends ItemView {
         flex-direction: column;
         gap: 0.75rem;
         padding-right: 0.25rem;
+        min-width: 0;
       }
       .ai-rag-history .turn {
         display: flex;
@@ -165,7 +223,8 @@ export class RagChatView extends ItemView {
         justify-content: flex-start;
       }
       .ai-rag-history .turn .bubble {
-        max-width: min(70ch, 80%);
+        max-width: min(70ch, 100%);
+        width: fit-content;
         padding: 0.75rem 1rem;
         border-radius: 1rem;
         box-shadow: var(--shadow-l);
@@ -173,6 +232,7 @@ export class RagChatView extends ItemView {
         color: var(--text-normal);
         user-select: text;
         cursor: text;
+        word-break: break-word;
       }
       .ai-rag-history .turn.user .bubble {
         background: var(--interactive-accent);
@@ -239,6 +299,9 @@ export class RagChatView extends ItemView {
         color: var(--text-on-accent);
         border: none;
       }
+      .ai-rag-hidden {
+        display: none !important;
+      }
     `;
   }
 
@@ -256,17 +319,23 @@ export class RagChatView extends ItemView {
 
     await this.loadConvos();
 
-    const sidebarHeader = sidebar.createDiv({ cls: 'header' });
-    sidebarHeader.createEl('h4', { text: 'History' });
-    const newBtn = sidebarHeader.createEl('button');
+  const sidebarHeader = sidebar.createDiv({ cls: 'header' });
+  sidebarHeader.createEl('h4', { text: 'History' });
+  const headerActions = sidebarHeader.createDiv({ cls: 'actions' });
+  const newBtn = headerActions.createEl('button');
     setIcon(newBtn, 'plus');
     newBtn.createSpan({ text: 'New chat' });
     this.historyListEl = sidebar.createDiv({ cls: 'ai-rag-history-list' });
 
-  const header = main.createDiv({ cls: 'ai-rag-header' });
-  const titleInput = header.createEl('input', { cls: 'ai-rag-title', attr: { placeholder: 'Chat title' } });
-  const status = header.createEl('span', { cls: 'ai-rag-status', text: '' });
-  const reindexBtn = header.createEl('button', { text: 'Reindex' });
+    const header = main.createDiv({ cls: 'ai-rag-header' });
+  const toggleBtn = header.createEl('button', { cls: 'ai-rag-toggle', attr: { 'aria-label': 'Hide history' } });
+  setIcon(toggleBtn, 'chevron-left');
+    const titleInput = header.createEl('input', { cls: 'ai-rag-title', attr: { placeholder: 'Chat title' } });
+    const status = header.createEl('span', { cls: 'ai-rag-status', text: '' });
+  const newBtnMain = header.createEl('button', { cls: 'new-chat-main' });
+  setIcon(newBtnMain, 'plus');
+  newBtnMain.createSpan({ text: 'New chat' });
+    const reindexBtn = header.createEl('button', { text: 'Reindex' });
 
     const history = main.createDiv({ cls: 'ai-rag-history' });
     const inputWrap = main.createDiv({ cls: 'ai-rag-input' });
@@ -305,6 +374,17 @@ export class RagChatView extends ItemView {
     };
 
     updateTitleInput();
+
+    const applySidebarState = () => {
+      this.container.toggleClass('collapsed', this.sidebarCollapsed);
+      setIcon(toggleBtn, this.sidebarCollapsed ? 'chevron-right' : 'chevron-left');
+      toggleBtn.setAttr('aria-label', this.sidebarCollapsed ? 'Show history' : 'Hide history');
+      toggleBtn.setAttr('title', this.sidebarCollapsed ? 'Show history' : 'Hide history');
+      newBtn.toggleClass('ai-rag-hidden', this.sidebarCollapsed);
+      newBtnMain.toggleClass('ai-rag-hidden', !this.sidebarCollapsed);
+    };
+
+    applySidebarState();
 
     const renderSidebar = async () => {
       if (!this.historyListEl) return;
@@ -367,14 +447,26 @@ export class RagChatView extends ItemView {
       history.scrollTo(0, history.scrollHeight);
     };
 
-    newBtn.onclick = async () => {
+    const startNewChat = async () => {
       const convo = this.createConvo();
       this.convos[convo.id] = convo;
       await this.setActiveConvo(convo.id);
       updateTitleInput();
       await renderSidebar();
       await renderTurns();
+      if (this.sidebarCollapsed) {
+        ta.focus();
+      }
     };
+
+    toggleBtn.onclick = async () => {
+      this.sidebarCollapsed = !this.sidebarCollapsed;
+      applySidebarState();
+      await this.saveState();
+    };
+
+    newBtn.onclick = startNewChat;
+    newBtnMain.onclick = startNewChat;
 
     const ask = async (q: string) => {
       if (!q.trim()) return;
@@ -514,6 +606,7 @@ export class RagChatView extends ItemView {
     const plugin: any = (this.app as any).plugins.getPlugin('obsidian-ai-bridge');
     const data = (await plugin?.loadData()) || {};
     this.convos = data.convos || {};
+    this.sidebarCollapsed = Boolean(data.sidebarCollapsed);
 
     if (!Object.keys(this.convos).length) {
       const convo = this.createConvo();
@@ -575,7 +668,7 @@ export class RagChatView extends ItemView {
 
   private async saveState() {
     const plugin: any = (this.app as any).plugins.getPlugin('obsidian-ai-bridge');
-    await plugin?.saveData({ currentConvoId: this.currentConvoId, convos: this.convos });
+    await plugin?.saveData({ currentConvoId: this.currentConvoId, convos: this.convos, sidebarCollapsed: this.sidebarCollapsed });
   }
 
   private async persist() {
