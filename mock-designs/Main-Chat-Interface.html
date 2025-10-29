@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>AI Chat Interface</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
+<script>
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#1173d4",
+                        "background-light": "#f6f7f8",
+                        "background-dark": "#101922",
+                    },
+                    fontFamily: {
+                        "display": ["Inter", "sans-serif"]
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                },
+            },
+        }
+    </script>
+<style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .material-symbols-outlined {
+          font-variation-settings:
+          'FILL' 0,
+          'wght' 400,
+          'GRAD' 0,
+          'opsz' 24
+        }
+    </style>
+</head>
+<body class="bg-background-light dark:bg-background-dark font-display text-[#333333] dark:text-[#ECECEC]">
+<div class="flex h-screen w-full">
+<!-- SideNavBar -->
+<aside class="flex h-full w-64 flex-col bg-background-light/50 dark:bg-[#111a22] p-4 border-r border-gray-200 dark:border-gray-800">
+<div class="flex flex-col gap-4">
+<button class="flex w-full cursor-pointer items-center justify-between overflow-hidden rounded-lg h-10 px-4 bg-transparent text-gray-800 dark:text-white border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-sm font-bold leading-normal tracking-[0.015em]">
+<span class="truncate">New chat</span>
+<span class="material-symbols-outlined">edit_square</span>
+</button>
+</div>
+<div class="flex flex-1 flex-col gap-2 mt-4 overflow-y-auto">
+<div class="flex items-center gap-3 px-3 py-2 rounded-lg bg-primary/20 dark:bg-[#233648]">
+<span class="material-symbols-outlined text-primary dark:text-white text-base">chat_bubble</span>
+<p class="text-primary dark:text-white text-sm font-medium leading-normal truncate">Plan for UI Design</p>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer">
+<span class="material-symbols-outlined text-gray-600 dark:text-white text-base">chat_bubble</span>
+<p class="text-gray-600 dark:text-white text-sm font-medium leading-normal truncate">Python Code for Sorting</p>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer">
+<span class="material-symbols-outlined text-gray-600 dark:text-white text-base">chat_bubble</span>
+<p class="text-gray-600 dark:text-white text-sm font-medium leading-normal truncate">Recipe for Lasagna</p>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer">
+<span class="material-symbols-outlined text-gray-600 dark:text-white text-base">chat_bubble</span>
+<p class="text-gray-600 dark:text-white text-sm font-medium leading-normal truncate">Marketing Strategy Ideas</p>
+</div>
+</div>
+<div class="flex flex-col gap-1 border-t border-gray-200 dark:border-gray-700 pt-4">
+<div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer">
+<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-full size-8" data-alt="User avatar of Alex Weber" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuARF63n8szcp_cTVly-CBmhg_p7SF4Zi5Y7D4N0YzQQxFXBMRXfi6HIXGRG2IsTVSn7xaZCHKwZR42nbFc4JD8dgt-7jCvL_dfrpr41_QGg5mgCHt4Vhsy_OJfBsO86YMa1WyFUNeOK0kz3jVbLvV96DTiYDy53isxV2VXosfa6d_fyniFAD8jeDH055_ietkodSXO23ttpnFpMggvSacaE3O6-QwxN8m-YmftFUF-Cf2qAo4yM4RIAqxdmQW4jPeJgUNUIxUpXlKsc");'></div>
+<div class="flex flex-col overflow-hidden">
+<h1 class="text-gray-800 dark:text-white text-sm font-medium leading-normal truncate">Alex Weber</h1>
+<p class="text-gray-500 dark:text-[#92adc9] text-xs font-normal leading-normal truncate">alex.weber@example.com</p>
+</div>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer">
+<span class="material-symbols-outlined text-gray-600 dark:text-white">settings</span>
+<p class="text-gray-600 dark:text-white text-sm font-medium leading-normal">Settings</p>
+</div>
+</div>
+</aside>
+<!-- Main Content Area -->
+<main class="flex flex-1 flex-col h-screen">
+<!-- Header -->
+<header class="flex items-center justify-between px-6 py-3 border-b border-gray-200 dark:border-gray-800">
+<h2 class="text-lg font-semibold text-gray-900 dark:text-white">Plan for UI Design</h2>
+<button class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700/50">
+<span class="material-symbols-outlined text-gray-600 dark:text-gray-300">more_horiz</span>
+</button>
+</header>
+<!-- Conversation Area -->
+<div class="flex-1 overflow-y-auto p-6 space-y-8">
+<!-- Single Message from AI -->
+<div class="flex gap-4">
+<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-full size-9 flex-shrink-0" data-alt="AI Assistant avatar with a blue circuit pattern" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuAxR1UvO483RxG9urTBg0ZhtB2QvN7It_tvxJXlxa_EshCJRpeTJVu9Dfqh5_9yRNDlSdE8UtKtaxX4Xpyl92I8nShqg0wF9cVo4nr7T_ukL1znru3RezuQG3Hp7wrnzhoTdMLoXhaCfpm568azKXcgocG-kFU_h-VZeZ34wCAuXY3_N_VDoTs02UI7IrR7tAyC9GD2f7D9mB_BNPIgn58FeZY6Wp8GOlwPcYajT91hIDpRnjEzFwXb9jhmGgzzsPkJ1m8iYj7T6YAv");'></div>
+<div class="flex flex-1 flex-col items-start gap-2 max-w-4xl">
+<div class="flex flex-col gap-2 bg-gray-100 dark:bg-gray-800/50 p-4 rounded-lg rounded-tl-none">
+<div class="flex flex-wrap items-center gap-3">
+<p class="text-gray-900 dark:text-white text-base font-bold leading-tight">AI Assistant</p>
+<p class="text-gray-500 dark:text-[#92adc9] text-sm font-normal leading-normal">10:30 AM</p>
+</div>
+<p class="text-gray-800 dark:text-gray-300 text-base font-normal leading-relaxed">
+                                Hello! I'm your AI Assistant. I can help you with a variety of tasks, from drafting emails to writing code. What can I help you with today?
+                            </p>
+</div>
+</div>
+</div>
+<!-- Single Message from User -->
+<div class="flex gap-4 justify-end">
+<div class="flex flex-1 flex-col items-end gap-2 max-w-4xl">
+<div class="flex flex-col gap-2 bg-primary/20 dark:bg-primary/30 p-4 rounded-lg rounded-br-none">
+<div class="flex flex-wrap items-center gap-3">
+<p class="text-gray-900 dark:text-white text-base font-bold leading-tight">You</p>
+<p class="text-gray-500 dark:text-gray-400 text-sm font-normal leading-normal">10:31 AM</p>
+</div>
+<p class="text-gray-800 dark:text-gray-200 text-base font-normal leading-relaxed">Can you give me a plan for designing a new user interface?</p>
+</div>
+</div>
+<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-full size-9 flex-shrink-0" data-alt="User avatar of Alex Weber" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuCPWQ1R1mH6i9kNQIS88Dhw6Pt3To1YxY1qo9GjjrXqL76QXgQ5cTZg0p1jVFOQXf5R0N3qYYGWCR-NcOWqhRjarbGacr-DmuBga0FTfSAi09d8SyPRi8RDjxL4i7em4VViaqjz5tbZQOmp7iXgzjoY-oicruxnSOoc4aGdP8PVE6Tx8xm3xzrKlsVcTiU23xmv3pAooxSgA9Wmw_QPaBnDsM9lWkq1n7MaGPRbgyWCqjVemPEl-Pr-08psRc0lJ26axEi7AwrbC64x");'></div>
+</div>
+<!-- Single Message from AI with actions -->
+<div class="flex gap-4">
+<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-full size-9 flex-shrink-0" data-alt="AI Assistant avatar with a blue circuit pattern" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuBusYlohjo2OESkVZEN2A1wGKMkDJGiWgZ6vHbkQkfCPIdqibdPytcj3yDcP6p0Dq4i9J2OoWGijnw5ZDC1mSHUwpLUukD4IFZI2I_-R81jGx3QyHaPEoUWPoZBD8Kv5ivNyrX4_R31fBGjuAWUjcGWYz3wQDzJYRa7e1R4ib7Oj0QfOKfp9slCy-GpU8JTTh8rYAfxO-P_zdVU4XZvt2ZOuoSPhkShbRuImZhQlA3ykCIQ29Xg4EGzhYXxox4u3O7Sr8qLpeEPNHhP");'></div>
+<div class="flex flex-1 flex-col items-start gap-2 max-w-4xl">
+<div class="flex flex-col gap-2 bg-gray-100 dark:bg-gray-800/50 p-4 rounded-lg rounded-tl-none">
+<div class="flex flex-wrap items-center gap-3">
+<p class="text-gray-900 dark:text-white text-base font-bold leading-tight">AI Assistant</p>
+<p class="text-gray-500 dark:text-[#92adc9] text-sm font-normal leading-normal">10:32 AM</p>
+</div>
+<p class="text-gray-800 dark:text-gray-300 text-base font-normal leading-relaxed">
+                                Of course! Here is a basic plan for designing a new UI: <br/>1. <strong>Discovery &amp; Research:</strong> Understand user needs and business goals. <br/>2. <strong>Wireframing:</strong> Create low-fidelity layouts. <br/>3. <strong>Prototyping:</strong> Build interactive mockups. <br/>4. <strong>Visual Design:</strong> Apply branding, colors, and typography. <br/>5. <strong>Testing:</strong> Gather user feedback and iterate.
+                            </p>
+</div>
+<div class="flex items-center gap-2">
+<button class="p-1.5 text-gray-500 dark:text-gray-400 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700/50"><span class="material-symbols-outlined text-base">content_copy</span></button>
+<button class="p-1.5 text-gray-500 dark:text-gray-400 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700/50"><span class="material-symbols-outlined text-base">thumb_up</span></button>
+<button class="p-1.5 text-gray-500 dark:text-gray-400 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700/50"><span class="material-symbols-outlined text-base">thumb_down</span></button>
+<button class="p-1.5 text-gray-500 dark:text-gray-400 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700/50"><span class="material-symbols-outlined text-base">refresh</span></button>
+</div>
+</div>
+</div>
+</div>
+<!-- Chat Input Bar -->
+<div class="px-6 py-4 bg-background-light dark:bg-background-dark border-t border-gray-200 dark:border-gray-800">
+<div class="relative">
+<textarea class="w-full bg-gray-100 dark:bg-gray-800/50 text-gray-800 dark:text-gray-200 rounded-lg py-3 pl-12 pr-28 resize-none focus:ring-2 focus:ring-primary focus:outline-none" placeholder="Type your message here..." rows="1"></textarea>
+<button class="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700">
+<span class="material-symbols-outlined">add_circle</span>
+</button>
+<button class="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center size-10 rounded-lg bg-primary text-white hover:bg-primary/90">
+<span class="material-symbols-outlined">send</span>
+</button>
+</div>
+<p class="text-xs text-center text-gray-500 dark:text-gray-600 mt-2">AI can make mistakes. Consider checking important information.</p>
+</div>
+</main>
+</div>
+</body></html>

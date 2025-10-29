@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Modern Chat Application Sidebar</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
+<script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "primary": "#1173d4",
+              "background-light": "#f6f7f8",
+              "background-dark": "#101922",
+            },
+            fontFamily: {
+              "display": ["Inter", "sans-serif"]
+            },
+            borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+          },
+        },
+      }
+    </script>
+<style>
+        .group:hover .group-hover\:flex {
+            display: flex;
+        }
+    </style>
+</head>
+<body class="bg-background-light dark:bg-background-dark font-display text-gray-900 dark:text-gray-100">
+<div class="flex h-screen">
+<!-- Sidebar -->
+<aside class="flex flex-col h-full w-72 bg-[#202123] text-gray-200 p-3 shrink-0">
+<!-- Header Section -->
+<div class="mb-4">
+<button class="flex items-center justify-between w-full h-12 px-4 rounded-lg bg-[#343541] hover:bg-[#444654] transition-colors">
+<span class="font-semibold">New Chat</span>
+<span class="material-symbols-outlined">edit_square</span>
+</button>
+</div>
+<!-- Chat History Section -->
+<div class="flex flex-col flex-grow overflow-hidden">
+<div class="relative mb-4">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">search</span>
+<input class="w-full h-10 pl-10 pr-4 rounded-lg bg-[#343541] border border-transparent focus:border-primary focus:ring-0 text-sm placeholder-gray-400" placeholder="Search history..." type="text"/>
+</div>
+<div class="flex-grow overflow-y-auto pr-1">
+<div class="flex flex-col gap-4">
+<!-- Today -->
+<div>
+<h3 class="text-xs font-semibold text-gray-500 uppercase px-2 mb-2">Today</h3>
+<div class="flex flex-col gap-1">
+<a class="group flex items-center justify-between p-2 rounded-lg bg-primary/30 text-white transition-colors" href="#">
+<span class="truncate pr-2">History of Roman Architecture</span>
+<div class="hidden group-hover:flex items-center gap-2">
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">edit</span></button>
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">delete</span></button>
+</div>
+</a>
+<a class="group flex items-center justify-between p-2 rounded-lg hover:bg-[#343541] transition-colors" href="#">
+<span class="truncate pr-2">Python Code for Data Analysis</span>
+<div class="hidden group-hover:flex items-center gap-2 text-gray-400">
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">edit</span></button>
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">delete</span></button>
+</div>
+</a>
+</div>
+</div>
+<!-- Yesterday -->
+<div>
+<h3 class="text-xs font-semibold text-gray-500 uppercase px-2 mb-2">Yesterday</h3>
+<div class="flex flex-col gap-1">
+<a class="group flex items-center justify-between p-2 rounded-lg hover:bg-[#343541] transition-colors" href="#">
+<span class="truncate pr-2">Creative Writing Prompts</span>
+<div class="hidden group-hover:flex items-center gap-2 text-gray-400">
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">edit</span></button>
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">delete</span></button>
+</div>
+</a>
+</div>
+</div>
+<!-- Previous 7 Days -->
+<div>
+<h3 class="text-xs font-semibold text-gray-500 uppercase px-2 mb-2">Previous 7 Days</h3>
+<div class="flex flex-col gap-1">
+<a class="group flex items-center justify-between p-2 rounded-lg hover:bg-[#343541] transition-colors" href="#">
+<span class="truncate pr-2">Quantum Computing Explained</span>
+<div class="hidden group-hover:flex items-center gap-2 text-gray-400">
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">edit</span></button>
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">delete</span></button>
+</div>
+</a>
+<a class="group flex items-center justify-between p-2 rounded-lg hover:bg-[#343541] transition-colors" href="#">
+<span class="truncate pr-2">Marketing Strategy Ideas for Startups</span>
+<div class="hidden group-hover:flex items-center gap-2 text-gray-400">
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">edit</span></button>
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">delete</span></button>
+</div>
+</a>
+<a class="group flex items-center justify-between p-2 rounded-lg hover:bg-[#343541] transition-colors" href="#">
+<span class="truncate pr-2">Exploring the Depths of the Mariana Trench</span>
+<div class="hidden group-hover:flex items-center gap-2 text-gray-400">
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">edit</span></button>
+<button class="hover:text-white"><span class="material-symbols-outlined text-base">delete</span></button>
+</div>
+</a>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Footer Section -->
+<div class="border-t border-gray-700 pt-3 mt-2 flex flex-col gap-1">
+<a class="flex items-center gap-3 p-2 rounded-lg hover:bg-[#343541] transition-colors" href="#">
+<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-full size-8" data-alt="User avatar image with a colorful gradient" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuAkDfASl6dw1YRm8vfGub82N9GtYAQQS820noImKZt1Uop-XSykXEKQHs_pppyiG2M4gUjSsvcqYIZA7p7l7TV2v30DoeGNZagzojO_xwXg9MANXYa3Dd8mAuTHKiyl-VERagvT3P5O3gdJMaMbP9ZZijxmZcPspJU0kWd-jdYt53RGuaSBGAoW-D7SjNfuV-xTeYvYglCxmW1Aeu1vS__zOIyNqeeqw86ySPAogjW3VewT-PhQZEJCcbnD864zcbmMtdsozNxAf6D7");'></div>
+<span class="font-medium text-sm">Alex Johnson</span>
+</a>
+<a class="flex items-center gap-3 p-2 rounded-lg hover:bg-[#343541] transition-colors" href="#">
+<span class="material-symbols-outlined text-gray-400">settings</span>
+<span class="font-medium text-sm">Settings</span>
+</a>
+<a class="flex items-center justify-between p-2 rounded-lg hover:bg-[#343541] transition-colors" href="#">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-gray-400">logout</span>
+<span class="font-medium text-sm">Log Out</span>
+</div>
+<button class="text-gray-400 hover:text-white">
+<span class="material-symbols-outlined">chevron_left</span>
+</button>
+</a>
+</div>
+</aside>
+<!-- Main Content Area -->
+<main class="flex-grow p-6 bg-background-light dark:bg-background-dark">
+<div class="flex items-center justify-center h-full border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl">
+<p class="text-gray-500">Main Chat Interface</p>
+</div>
+</main>
+</div>
+</body></html>

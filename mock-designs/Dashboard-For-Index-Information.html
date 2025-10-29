@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Indexing Dashboard</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
+<script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#4A90E2",
+            "background-light": "#F7FAFC",
+            "background-dark": "#101922",
+          },
+          fontFamily: {
+            "display": ["Inter", "sans-serif"]
+          },
+          borderRadius: {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings:
+        'FILL' 0,
+        'wght' 400,
+        'GRAD' 0,
+        'opsz' 24
+    }
+  </style>
+</head>
+<body class="font-display bg-background-light dark:bg-background-dark text-gray-800 dark:text-gray-200">
+<div class="flex h-screen">
+<!-- SideNavBar -->
+<aside class="w-64 flex-shrink-0 bg-white dark:bg-[#0D151C] border-r border-gray-200 dark:border-gray-800 flex flex-col">
+<div class="p-6">
+<div class="flex items-center gap-3">
+<div class="bg-primary/20 text-primary p-2 rounded-lg">
+<span class="material-symbols-outlined">
+              forum
+            </span>
+</div>
+<h1 class="text-xl font-bold text-gray-900 dark:text-white">ChatApp AI</h1>
+</div>
+</div>
+<nav class="flex-grow p-4">
+<div class="flex flex-col gap-2">
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg bg-primary/20 text-primary" href="#">
+<span class="material-symbols-outlined">
+              space_dashboard
+            </span>
+<p class="text-sm font-medium">Dashboard</p>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400" href="#">
+<span class="material-symbols-outlined">
+              chat
+            </span>
+<p class="text-sm font-medium">Chat</p>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400" href="#">
+<span class="material-symbols-outlined">
+              settings
+            </span>
+<p class="text-sm font-medium">Settings</p>
+</a>
+</div>
+</nav>
+<div class="p-4 mt-auto border-t border-gray-200 dark:border-gray-800">
+<div class="flex gap-3 items-center">
+<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-full size-10" data-alt="User avatar image" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuBKM2lbuS23pak0JdQexympXcOSUJ_fHAjBbPo3fGSuq9LWJo4McSAUlZrJvIcRPB2O6FhFWF9-C2ToBe-DpoUhlmKctSAtyxRz9iNwiWK0e_SEfKDV904SfJrbcY1vw8UCGE1Vu5XV2zhO2AcTaJuh0Sq09PW9pyxGQa9jX81HwhSs8wYz3NW6v5jhbgEIcUaQFswrMVrbeiRwmEaqGTLRXFArKbdSR010BKcKyyhslgJrDE7__i7BD3KY-e4ffkZ0ihjS6Aj0CyNv");'></div>
+<div class="flex flex-col">
+<h1 class="text-gray-900 dark:text-white text-sm font-medium leading-normal">John Doe</h1>
+<p class="text-gray-500 dark:text-gray-400 text-xs font-normal leading-normal">john.doe@example.com</p>
+</div>
+</div>
+</div>
+</aside>
+<!-- Main Content -->
+<main class="flex-1 overflow-y-auto">
+<div class="p-8">
+<!-- PageHeading -->
+<div class="flex flex-wrap justify-between items-center gap-4 mb-8">
+<p class="text-gray-900 dark:text-white text-3xl font-bold tracking-tight">Indexing Dashboard</p>
+<div class="flex items-center gap-4">
+<button class="flex items-center gap-2 min-w-[84px] cursor-pointer justify-center overflow-hidden rounded-lg h-10 px-4 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-800 dark:text-gray-200 text-sm font-medium leading-normal">
+<span class="material-symbols-outlined text-base">
+                calendar_today
+              </span>
+<span class="truncate">Last 30 days</span>
+<span class="material-symbols-outlined text-base">
+                expand_more
+              </span>
+</button>
+<button class="flex min-w-[84px] cursor-pointer items-center justify-center overflow-hidden rounded-lg h-10 px-4 bg-primary hover:bg-primary/90 text-white text-sm font-bold leading-normal tracking-wide">
+<span class="truncate">Re-index All</span>
+</button>
+</div>
+</div>
+<!-- Stats -->
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+<div class="flex flex-col gap-2 rounded-xl p-6 bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800">
+<p class="text-gray-600 dark:text-gray-400 text-base font-medium">Total Chunks</p>
+<p class="text-gray-900 dark:text-white tracking-tight text-3xl font-bold">1,250,340</p>
+<p class="text-[#50E3C2] text-sm font-medium flex items-center gap-1">
+<span class="material-symbols-outlined text-base">trending_up</span>
+<span>+2.5%</span>
+</p>
+</div>
+<div class="flex flex-col gap-2 rounded-xl p-6 bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800">
+<p class="text-gray-600 dark:text-gray-400 text-base font-medium">Indexed Files</p>
+<p class="text-gray-900 dark:text-white tracking-tight text-3xl font-bold">5,820</p>
+<p class="text-[#50E3C2] text-sm font-medium flex items-center gap-1">
+<span class="material-symbols-outlined text-base">trending_up</span>
+<span>+1.2%</span>
+</p>
+</div>
+<div class="flex flex-col gap-2 rounded-xl p-6 bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800">
+<p class="text-gray-600 dark:text-gray-400 text-base font-medium">Indexing Errors</p>
+<p class="text-gray-900 dark:text-white tracking-tight text-3xl font-bold">15</p>
+<p class="text-[#D0021B] text-sm font-medium flex items-center gap-1">
+<span class="material-symbols-outlined text-base">trending_down</span>
+<span>-0.5%</span>
+</p>
+</div>
+<div class="flex flex-col gap-2 rounded-xl p-6 bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800">
+<p class="text-gray-600 dark:text-gray-400 text-base font-medium">Last Index Job</p>
+<p class="text-gray-900 dark:text-white tracking-tight text-3xl font-bold">2:15 PM</p>
+<p class="text-gray-500 text-sm font-medium">Today</p>
+</div>
+</div>
+<!-- SectionHeader for Files -->
+<h2 class="text-gray-900 dark:text-white text-xl font-bold tracking-tight mb-4">Indexed Files</h2>
+<!-- SearchBar and Filters -->
+<div class="flex items-center gap-4 mb-4">
+<div class="flex-grow">
+<label class="flex flex-col w-full">
+<div class="flex w-full flex-1 items-stretch rounded-lg h-10">
+<div class="text-gray-400 dark:text-gray-500 flex bg-white dark:bg-gray-800 items-center justify-center pl-3 rounded-l-lg border border-r-0 border-gray-300 dark:border-gray-700">
+<span class="material-symbols-outlined text-xl">search</span>
+</div>
+<input class="form-input flex w-full min-w-0 flex-1 resize-none overflow-hidden rounded-r-lg text-gray-800 dark:text-gray-200 focus:outline-0 focus:ring-2 focus:ring-primary/50 border border-l-0 border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 h-full placeholder:text-gray-400 dark:placeholder:text-gray-500 pl-2 text-sm" placeholder="Search for a file..." value=""/>
+</div>
+</label>
+</div>
+<button class="flex items-center gap-2 min-w-[84px] cursor-pointer justify-center overflow-hidden rounded-lg h-10 px-4 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-800 dark:text-gray-200 text-sm font-medium leading-normal">
+<span class="material-symbols-outlined text-base">
+              filter_list
+            </span>
+<span class="truncate">Status: All</span>
+<span class="material-symbols-outlined text-base">
+              expand_more
+            </span>
+</button>
+</div>
+<!-- Indexed Files Table -->
+<div class="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden">
+<table class="w-full text-sm text-left text-gray-500 dark:text-gray-400">
+<thead class="text-xs text-gray-700 dark:text-gray-400 uppercase bg-gray-50 dark:bg-gray-800/50">
+<tr>
+<th class="px-6 py-3" scope="col">File Name</th>
+<th class="px-6 py-3" scope="col">Status</th>
+<th class="px-6 py-3" scope="col">Chunk Count</th>
+<th class="px-6 py-3" scope="col">Last Indexed</th>
+<th class="px-6 py-3" scope="col"><span class="sr-only">Actions</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="bg-white dark:bg-gray-900/50 border-b dark:border-gray-800">
+<th class="px-6 py-4 font-medium text-gray-900 dark:text-white whitespace-nowrap" scope="row">annual_report_2023.pdf</th>
+<td class="px-6 py-4">
+<span class="inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full text-xs font-medium bg-[#50E3C2]/10 text-[#50E3C2]">Indexed</span>
+</td>
+<td class="px-6 py-4">1,245</td>
+<td class="px-6 py-4">2023-10-26</td>
+<td class="px-6 py-4 text-right">
+<button class="text-gray-500 hover:text-gray-800 dark:hover:text-gray-300">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</td>
+</tr>
+<tr class="bg-white dark:bg-gray-900/50 border-b dark:border-gray-800">
+<th class="px-6 py-4 font-medium text-gray-900 dark:text-white whitespace-nowrap" scope="row">project_phoenix_docs.zip</th>
+<td class="px-6 py-4">
+<span class="inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full text-xs font-medium bg-[#D0021B]/10 text-[#D0021B]">Error</span>
+</td>
+<td class="px-6 py-4">832</td>
+<td class="px-6 py-4">2023-10-25</td>
+<td class="px-6 py-4 text-right">
+<button class="text-gray-500 hover:text-gray-800 dark:hover:text-gray-300">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</td>
+</tr>
+<tr class="bg-white dark:bg-gray-900/50 border-b dark:border-gray-800">
+<th class="px-6 py-4 font-medium text-gray-900 dark:text-white whitespace-nowrap" scope="row">q3_marketing_strategy.docx</th>
+<td class="px-6 py-4">
+<span class="inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full text-xs font-medium bg-[#50E3C2]/10 text-[#50E3C2]">Indexed</span>
+</td>
+<td class="px-6 py-4">450</td>
+<td class="px-6 py-4">2023-10-24</td>
+<td class="px-6 py-4 text-right">
+<button class="text-gray-500 hover:text-gray-800 dark:hover:text-gray-300">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</td>
+</tr>
+<tr class="bg-white dark:bg-gray-900/50 border-b dark:border-gray-800">
+<th class="px-6 py-4 font-medium text-gray-900 dark:text-white whitespace-nowrap" scope="row">onboarding_materials_v2.pdf</th>
+<td class="px-6 py-4">
+<span class="inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full text-xs font-medium bg-[#F5A623]/10 text-[#F5A623]">Processing</span>
+</td>
+<td class="px-6 py-4">987</td>
+<td class="px-6 py-4">2023-10-23</td>
+<td class="px-6 py-4 text-right">
+<button class="text-gray-500 hover:text-gray-800 dark:hover:text-gray-300">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</td>
+</tr>
+<tr class="bg-white dark:bg-gray-900/50">
+<th class="px-6 py-4 font-medium text-gray-900 dark:text-white whitespace-nowrap" scope="row">legal_compliance_guide.pptx</th>
+<td class="px-6 py-4">
+<span class="inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full text-xs font-medium bg-[#50E3C2]/10 text-[#50E3C2]">Indexed</span>
+</td>
+<td class="px-6 py-4">610</td>
+<td class="px-6 py-4">2023-10-22</td>
+<td class="px-6 py-4 text-right">
+<button class="text-gray-500 hover:text-gray-800 dark:hover:text-gray-300">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</td>
+</tr>
+</tbody>
+</table>
+<div class="flex justify-between items-center p-4 border-t border-gray-200 dark:border-gray-800">
+<span class="text-sm text-gray-500">Showing 1 to 5 of 5,820 results</span>
+<div class="inline-flex -space-x-px rounded-md text-sm">
+<button class="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-l-lg hover:bg-gray-100 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-700" type="button">Previous</button>
+<button class="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-r-lg hover:bg-gray-100 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-700" type="button">Next</button>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>
