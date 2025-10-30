@@ -427,10 +427,12 @@ export class RagChatView extends ItemView {
         word-break: break-word;
       }
       .ai-rag-turn.user .bubble {
-        background: var(--interactive-accent);
-        color: var(--text-on-accent);
+        background: var(--background-primary);
+        color: var(--text-normal);
+        border: 1px solid var(--background-modifier-border);
         border-bottom-right-radius: 0.45rem;
         white-space: pre-wrap;
+        box-shadow: var(--shadow-s);
       }
       .ai-rag-turn.assistant .bubble {
         border-bottom-left-radius: 0.45rem;
